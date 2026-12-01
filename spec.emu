@@ -6096,18 +6096,21 @@ value class C implements I {
             1. Append _sig_ to _viable_.
           1. If _viable_ is empty, return ~none~.
           1. For each element _sig_ of _viable_, do
-            1. Let _rank_ be the greatest rank in <emu-xref href="#table-argument-match-ranks"></emu-xref> required by any element of _args_ to match its receiving contract under the bindings that made _sig_ viable.
+            1. Let _rank_ be the greatest rank in <emu-xref href="#table-argument-match-ranks"></emu-xref> required by any supplied argument under the bindings that made _sig_ viable, or 0 if there are no supplied arguments.
             1. Let _sig_'s worst rank be _rank_.
           1. Let _best_ be the elements of _viable_ whose worst rank is least.
           1. If _best_ has more than one element, then
             1. NOTE: Specificity breaks the tie the ranks leave. For each argument, a parameter written as a concrete type is more specific than one written as a type parameter, and a parameter of a fixed position is more specific than an element received by an ordinary rest or a rest typed by a generic pack, read from the declared signature each element of _best_ was instantiated from. Compare the positions actually receiving the arguments under BindArguments; merely containing a rest elsewhere does not make a signature less specific.
             1. Remove from _best_ each element that some other element of _best_ is more specific than for some argument, and that is more specific than that other element for no argument.
+          1. If some element of _best_ has [[Untyped]] *false*, remove each element of _best_ whose [[Untyped]] is *true*.
+          1. If some element of _best_ obtained its bindings without the positional omission retry of BindArguments, remove each element of _best_ that required that retry.
           1. If _best_ has exactly one element, return that element.
           1. Return ~ambiguous~.
         </emu-alg>
       </emu-clause>
 
       <p>For viability, ranking and specificity, each argument's receiving contract is its assigned fixed parameter's type or its actual position within a rest. For a reference rest, retain the positional leaf type selected by the complete collected contract and the lexicographically greatest successful sequence assignment of ReferenceSequenceAdmits (<emu-xref href="#sec-referencesequenceadmits"></emu-xref>), including nested rests. Do not replace the leaf with a union of the tuple's element types. Retain the owning declared parameter as well: a leaf within a rest is still a rest position for specificity. Reuse the assignment that established viability when comparing candidates.</p>
+      <p>Rank only supplied arguments. A call that exhausts its positional arguments can leave a fixed by-value parameter to receive *undefined* on entry when its type admits that value. The omission contributes no receiving type, literal rank, type inference evidence or argument to the selected function. An explicitly supplied *undefined* contributes one argument. Contextual return viability is determined before ranking.</p>
       <p>A reference receiving position requires the original reference contribution and the reference-argument judgment of <emu-xref href="#sec-reference-parameters-and-arguments"></emu-xref>. At run time, the referent must be live and satisfy the receiving type without conversion, and its available declared location type retains its invariant obligation. The current referent type and the invariant location type are distinct facts; a narrower current value does not narrow the location's contract. Unresolved static facts retain their existing deferred runtime judgment. Rank an admitted reference against its receiving leaf type under the existing ranks. A value receiving position instead judges and ranks the decayed value under the ordinary value rules. An explicit reference contributes no additional preference between otherwise equally ranked candidates; existing specificity and ambiguity rules still apply.</p>
       <p>Overload selection does not evaluate value parameter initializers or create replacement borrowed locations. The dispatcher forwards the original arguments and locations to the selected function; it is not itself a value parameter boundary. Final parameter binding and later accesses retain their independent admission and liveness checks, including after an intervening argument effect or initializer. This does not change the value boundaries of `call`, `apply`, or `bind`.</p>
 
@@ -6215,7 +6218,7 @@ value class C implements I {
         </h1>
         <dl class="header">
           <dt>description</dt>
-          <dd>It distributes _n_ items among _slots_ in order, returning how many items each slot takes, or ~unmatched~ where no distribution admits every item. A slot whose [[Rest]] is *true* takes zero or more items, one whose [[Optional]] is *true* takes one or none, and any other takes exactly one. _admits_(_i_, _slot_) reports whether the item at index _i_ may be taken by _slot_.</dd>
+          <dd>It distributes _n_ items among _slots_ in order, returning how many items each slot takes, or ~unmatched~ where no distribution admits every item. A slot whose [[Rest]] is *true* takes zero or more items, one whose [[Optional]] is *true* takes one or none, and any other takes exactly one, except that a slot with an additional [[OmitAtEnd]] field set to *true* can take zero once the input is exhausted. _admits_(_i_, _slot_) reports whether the item at index _i_ may be taken by _slot_.</dd>
         </dl>
         <emu-alg>
           1. If _slots_ is empty, then
@@ -6227,7 +6230,8 @@ value class C implements I {
           1. Repeat, while _limit_ &lt; _n_ and _admits_(_limit_, _slot_) is *true* and (_slot_.[[Rest]] is *true* or _limit_ &lt; 1),
             1. Set _limit_ to _limit_ + 1.
           1. Let _min_ be 0.
-          1. If _slot_.[[Rest]] is *false* and _slot_.[[Optional]] is *false*, set _min_ to 1.
+          1. If _slot_.[[Rest]] is *false* and _slot_.[[Optional]] is *false*, then
+            1. If _n_ &gt; 0, _slot_ has no [[OmitAtEnd]] field, or _slot_.[[OmitAtEnd]] is *false*, set _min_ to 1.
           1. For each integer _m_ from _limit_ down to _min_, in descending order, do
             1. If _admitsRun_ is present and _admitsRun_(0, _m_, _slot_) is *false*, continue.
             1. Let _shifted_ be a new Abstract Closure with parameters (_index_, _which_) that captures _admits_ and _m_ and performs the following steps when called:
@@ -6298,6 +6302,7 @@ value class C implements I {
           <dd>It binds a call's arguments to a signature's parameters, giving each parameter the value or values it receives.</dd>
         </dl>
         <emu-alg>
+          1. If _sig_.[[Untyped]] is *true* and _args_ contains neither a named contribution nor a forwarded reference run, return its ordinary ECMAScript positional bindings, retaining all supplied arguments.
           1. For each named argument _a_ of _args_, in order, do
             1. Let _p_ be the parameter of _sig_.[[Parameters]] whose [[Name]] is _a_'s name; if there is none, return ~unmatched~.
             1. Assign _a_'s value to _p_, and where _p_.[[Rest]] is *true*, assign to _p_ the positional arguments following _a_ up to the next named argument as well.
@@ -6325,17 +6330,26 @@ value class C implements I {
               1. Return *true* if _arg_ satisfies the reference-argument judgment for _target_ of <emu-xref href="#sec-reference-parameters-and-arguments"></emu-xref>, and *false* otherwise.
             1. Return ReferenceSequenceAdmits(the collected Type Record of _p_, _run_, _referenceAdmits_).
           1. Let _counts_ be SequenceAssignment(_slots_, the number of elements of _positional_, _admits_, _admitsRun_).
+          1. If _counts_ is ~unmatched~ and _args_ contains no named contribution, then
+            1. Let _retrySlots_ be a List of copies of the Records in _slots_.
+            1. For each element _slot_ of _retrySlots_, do
+              1. Let _p_ be the parameter _slot_ stands for.
+              1. If _p_ is a fixed by-value parameter and IsAssignable(the Type Record for *undefined*, _p_.[[Type]]) is *true*, set _slot_.[[OmitAtEnd]] to *true*.
+              1. If _sig_ has no non-final rest parameter, _slot_.[[Rest]] is *false* and _slot_.[[Optional]] is *true*, set _slot_.[[Optional]] to *false* and _slot_.[[OmitAtEnd]] to *true*.
+            1. Set _counts_ to SequenceAssignment(_retrySlots_, the number of elements of _positional_, _admits_, _admitsRun_).
           1. If _counts_ is ~unmatched~, return ~unmatched~.
           1. Assign to each such parameter, in order, the number of elements of _positional_ that _counts_ gives it, a reference rest receiving their original locations, a value rest receiving an array of its type, and any other receiving the one element.
           1. For each parameter _p_ of _sig_.[[Parameters]] that received nothing, do
             1. If _p_.[[Initial]] is not ~none~, assign _p_.[[Initial]] to _p_.
             1. Else if _p_ is a reference rest parameter, assign an empty reference run to _p_.
             1. Else if _p_.[[Rest]] is *true*, assign an empty array of _p_.[[Type]] to _p_.
+            1. Else if _p_ is a fixed by-value parameter that received zero elements under the positional omission retry, record that its binding receives *undefined* on entry.
             1. Else if _p_.[[Optional]] is *false*, return ~unmatched~.
           1. Check each reference rest's assigned run against its complete collected contract using ReferenceSequenceAdmits; if any judgment fails, return ~unmatched~.
           1. Return the bindings.
         </emu-alg>
         <emu-note>
+          <p>The first successful distribution fixes the arguments each rest receives. For <code>f(...r: [].&lt;uint8&gt;, tail: any)</code> called with one <code>uint8</code>, the rest gives the value back to <code>tail</code>. With <code>tail: undefined</code>, the retry can leave the value with the rest and the tail receives *undefined*. Both calls have one actual argument. An empty ordinary spread contributes no name and no argument. Reference forwarding still checks the collected run, including an empty occurrence.</p>
           <p>A named argument pins its parameter before the positional match runs, so it prunes the search rather than widening it, and the positionals that follow a named rest join that rest as the paragraph above says. A rest that receives nothing is bound to an empty array rather than left unfilled, which is what makes `b` an empty array rather than an error in the design's example.</p>
         </emu-note>
       </emu-clause>
@@ -6981,6 +6995,9 @@ value class C implements I {
     <emu-clause id="sec-sealed-classes">
       <h1>Sealed Classes</h1>
       <p>A class declared `sealed` may not be extended outside the module that declares it, so its subclasses are a fixed and known set. A sealed class is a reference type (<emu-xref href="#sec-value-classes"></emu-xref>) rather than a value type, so a field of a sealed type holds an instance of any of its subclasses directly rather than through a nullable union.</p>
+
+      <p>For a sealed class declared in a Module, the restriction applies to the direct superclass of each class declaration or expression. Compare the declaring Module of the sealed superclass with the Module containing the extending class. Imports, aliases and re-exports preserve the original declaration. A generic application belongs to its family’s declaring Module. A class expression in a factory belongs to the Module containing that expression, including when an importer calls the factory. A direct child that is itself open can have a subclass in another Module.</p>
+      <p>When both the direct superclass and the foreign declaring Module are established, it is a type error at the heritage expression. Otherwise evaluate the heritage expression once. If it yields the constructor of a Module-declared sealed class and the extending class lies outside that Module, throw a *TypeError* before reading the superclass prototype or evaluating the subclass elements. This restriction is independent of the extensibility of instances.</p>
 
       <p>A `sealed abstract` class can be neither instantiated nor extended outside its module. Its concrete subclasses are therefore a closed set with no case among them for the base, and a `switch` over a value of its type is exhaustive when it has a case for each subclass. A `default` in such a `switch` is then a type error, for the reason <emu-xref href="#sec-enums"></emu-xref> gives for an enum: it can never be taken.</p>
 

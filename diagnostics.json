@@ -2613,6 +2613,31 @@
       ]
     },
     {
+      "code": "RT_SEALED_HERITAGE",
+      "rule": "rt-sealed-heritage",
+      "status": "provisional",
+      "applicability": "always",
+      "phases": [
+        "static",
+        "pre-evaluation"
+      ],
+      "errorClass": "StaticTypeError",
+      "specification": [
+        "sec-sealed-classes"
+      ],
+      "explanation": "A class directly extends a sealed superclass outside its declaring module.",
+      "arguments": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "relatedLocations": [
+        "declaration",
+        "origin"
+      ]
+    },
+    {
       "code": "RT_AMBIGUOUS_RESULT",
       "rule": "rt-ambiguous-result",
       "status": "provisional",
