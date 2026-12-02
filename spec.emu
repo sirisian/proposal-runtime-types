@@ -2991,6 +2991,19 @@ function use&lt;T: type&gt;() {
 
         <p>Distinguish an unfinished contribution, a known contribution (including `never`), and a completed unknown join. An unfinished prerequisite remains a dependency under <emu-xref href="#sec-return-publication-dependencies"></emu-xref>; its absence is not a completed unknown result. Once a contribution computation completes, its result replaces the previous provisional result even when the new join is unknown. Re-entering that computation does not replace an already computed unknown join with the initial `never` seed. A change to a private provisional result also requires reconsideration of its dependent contributions; the absence of a published result does not make such a change irrelevant.</p>
 
+        <p>Form recursive contribution dependencies across Source Text Module Records when the same selected callable declarations supply one another's results. Follow the resolved declaration through imports, re-exports and a binding that preserves its callable contract. Evaluate each contributing return, async fulfillment, generator yield or generator completion in its own declaration environment, substituting the consumer's applicable type arguments on the result read. A recursive import by itself supplies no contribution. A replacement value or an explicitly erased callable supplies its own contract.</p>
+
+        <p>Use the initial `never` only for an unanswered recursive dependency. An attempted contribution evaluation that still awaits its producer consumes its evaluation allowance. Its unfinished result creates no entry in the distinct-answer history. Apply the existing finite closure, constructor-growth proof and resource limits to the resulting equations. Ordinary calls outside the contribution computation consume only the declared or published result.</p>
+
+        <emu-example>
+          <p>Suppose the following declarations reside in different modules and each imports its peer. The `Dog` construction contributes to both results. Either entry order rejects assigning `second(true)` to `string`, including in an uncalled function. Adding a written `: any` to `first` makes the result obtained from calling it gradual. Substituting a read of an untyped global for `new Dog()` produces an unknown join.</p>
+          <pre><code class="javascript">export function first(b: boolean) {
+  if (b) return new Dog();
+  return second(true);
+}
+export function second(b: boolean) { return first(b); }</code></pre>
+        </emu-example>
+
         <p>Apply the participation and publication rules anew to the updated contribution result. A completed unknown join publishes no inferred result, and a contribution that no longer establishes participation supplies no inferred result merely because an earlier approximation did. Remove the superseded inferred signature result, its declaration-derived provenance and the runtime return contract derived from it. Retain explicit annotations and their runtime enforcement. Preserve any independently specified protocol shape of an unannotated generator; a generic protocol shape does not itself establish participation. These changes neither initialize storage nor change reference capture or liveness.</p>
 
         <emu-example>
