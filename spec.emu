@@ -5179,7 +5179,7 @@ const n: uint32 = g();
 
     <emu-clause id="sec-typed-bindings">
       <h1>Typed Bindings</h1>
-      <p>`var`, `let`, and `const` accept the same annotations. A binding declared with a |TypeAnnotation| has the annotated type; a binding declared without one has the `any` type. The type of a binding is fixed at its declaration and does not change with what is assigned to it.</p>
+      <p>`var`, `let`, and `const` accept the same annotations. A binding declared with a |TypeAnnotation| has the annotated type. A |TypedInitializer| establishes a declared type by <emu-xref href="#sec-typed-initializers-semantics"></emu-xref>. Otherwise an unannotated binding has the `any` type unless a binding-inference rule supplies a type. The type of a binding is fixed at its declaration and does not change with what is assigned to it.</p>
 
       <p>A binding declared with a type and an |Initializer| is initialized to the value of the initializer, checked against the declared type by the rules of <emu-xref href="#sec-conversions"></emu-xref>: the check is static where the initializer's type is known, and is RequireType where the initializer has the `any` type. A binding declared with a type and no |Initializer| is initialized to the default value of that type (<emu-xref href="#sec-default-values"></emu-xref>) rather than to *undefined*.</p>
 
@@ -5292,7 +5292,12 @@ const n: uint32 = g();
 
     <emu-clause id="sec-typed-initializers-semantics">
       <h1>Typed Initializers</h1>
-      <p>A binding declared with a |TypedInitializer| takes the type of its initializer rather than the `any` type. Its declared type is the Static Type of the |AssignmentExpression|, and it is initialized to that expression's value.</p>
+      <p>A |TypedInitializer| establishes the declared storage type from the completed Static Type of its |AssignmentExpression|, applying the ordinary widening for inferred storage. A completed unknown or ~any~ initializer is a type error. Apply <emu-xref href="#sec-module-type-checking-order"></emu-xref> when establishing the type requires an imported declaration.</p>
+      <p>A fresh function expression or arrow function produced by the initializer supplies a callable type. Preserve its written or adopted signature and the ordinary argument behaviour of an untyped function. Apply <emu-xref href="#sec-anchored-contributions"></emu-xref> and <emu-xref href="#sec-callable-value-publication"></emu-xref> to determine its public result. The request for a storage type supplies no result annotation and contributes no anchor. This rule also applies to a callable produced through parentheses, a final comma operand or a selecting expression. Join the possible values of the initializer by the ordinary expression rules.</p>
+      <p>Evaluate the initializer once at the declaration's ordinary evaluation point. Instantiate the storage contract in the creating environment, preserving the identities of its generic arguments and nominal declarations. Later assignments to a mutable binding cross this established type under <emu-xref href="#sec-typed-bindings"></emu-xref>. A failed assignment leaves the binding's preceding value in place. A fresh accessor's result is checked when read. The accessor remains a requirement on subsequent replacements of the containing value.</p>
+      <emu-note>
+        <p>For `const id := x => x;`, the initializer establishes a callable and `id("ok")` can run. Where that call has no statically known result, `const value := id("ok");` is a type error. Similarly, a bare numeric return in an otherwise untyped function can inform a participating inference query privately. Storing the function does not expose the number as its public return contract.</p>
+      </emu-note>
 
       <emu-note>
         <p>`let a := new MyType();` declares `a` of type `MyType`, where `let a = new MyType();` would declare it of the `any` type. The two spellings differ in what may be assigned afterwards, not in what is stored: the first rejects `a = 5`, the second permits it. `:=` therefore removes the redundancy of `let a: MyType = new MyType();` without introducing inference anywhere the program did not ask for it, which is why it is a distinct operator rather than a rule that an initialized binding infers its type. An unannotated binding remaining `any` is what keeps an untyped program untyped.</p>
