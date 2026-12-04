@@ -1778,6 +1778,7 @@ eval("1");</code></pre>
           <h1>Matching a Specialization List</h1>
           <p>Matching compares a specialization list with the ordered bindings BindTypeArguments (<emu-xref href="#sec-generic-parameters-as-values"></emu-xref>) produced for an application of the primary declaration. The primary is bound first, by explicit, named, and spread arguments, then the expected type, the value arguments, and the defaults, and the list is then matched against that result. So a capture's name is never an argument a caller can supply, and `Box.&lt;uint32, N: 8&gt;` and `Box.&lt;uint32, 8&gt;` meet the same specializations. Matching evaluates no capture as an argument and runs no code other than the forward computations described below. A match that fails binds nothing, and the next candidate starts from an empty environment.</p>
           <p>A callable group containing a specialization case remains eligible for explicit type arguments even if its ordinary callable signatures have no type parameters. An unresolved case input does not establish that the callee is nongeneric, that a case matches, or that a default portion may replace a supplied portion. Retain the selection dependency until the required inputs are available, using established String or Symbol key identity for metadata captures. A completed no-match retains its ordinary failure, and a known nongeneric callable without such a group retains its type-argument error.</p>
+          <p><ins>For a class case, determine specificity and duplicate coverage over the applications its selector admits. An omitted scalar position imposes the equality specified by the primary's default, including its dependence on earlier positions. With `class Pair&lt;T: type, U: type = T&gt;`, the case `Pair&lt;const X&gt;` admits the same pairs as `Pair&lt;const Y, Y&gt;`, including when both arguments are explicit. It is more specific than `Pair&lt;_, _&gt;` and incomparable with `Pair&lt;_, string&gt;`. The single pair on which both match does not establish inclusion of either set in the other. Apply the usual selection filters and disjointness rules. A matching partial contributes its members under the same equality. Omission introduces no new capture in a case body.</ins></p>
           <emu-clause id="sec-matchspecializationlist" type="abstract operation">
             <h1>
               MatchSpecializationList (
@@ -1796,8 +1797,11 @@ eval("1");</code></pre>
                 1. If the primary parameter at _k_ is variadic, then
                   1. Match _run_ against the elements of the tuple _bindings_[_k_].[[Value]] as MatchSpecializationPattern matches the elements of a tuple type, and return ~no-match~ if it does not match.
                 1. Else,
-                  1. If _run_ is empty, let _pattern_ be the |Type| of the primary parameter's |TypeParameterDefault|, evaluated over _bindings_; otherwise, let _pattern_ be the sole element of _run_.
-                  1. Let _r_ be ? MatchSpecializationPattern(_pattern_, _bindings_[_k_].[[Value]], _env_, _deferred_, ~specialization~).
+                  1. If _run_ is empty, then
+                    1. Let _default_ be the argument obtained by evaluating the primary parameter's |TypeParameterDefault| in the primary declaration's context with its preceding parameters bound as in _bindings_, applying the parameter's ordinary domain conversion. Propagate any abrupt completion.
+                    1. If _default_ and _bindings_[_k_].[[Value]] differ by SameType for type arguments or SameValue for value arguments, return ~no-match~.
+                    1. Continue to the next iteration.
+                  1. Let _r_ be ? MatchSpecializationPattern(the sole element of _run_, _bindings_[_k_].[[Value]], _env_, _deferred_, ~specialization~).
                   1. If _r_ is ~no-match~, return ~no-match~.
               1. For each Parse Node _d_ of _deferred_, do
                 1. Let _computed_ be ? the Type Record _d_ denotes, evaluated over _env_ by <emu-xref href="#sec-compile-time-evaluability"></emu-xref>.
