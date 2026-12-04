@@ -830,6 +830,8 @@ f();</code></pre>
         <h1>Deferred Applications</h1>
         <p>A call whose arguments involve an unbound generic parameter cannot evaluate yet, and is carried as a type: the ~deferred~ Type Record of <emu-xref href="#table-type-record-kinds"></emu-xref>. The <dfn id="deferred-application-record">deferred application Type Record</dfn> of a |ComputedType| is the ~deferred~ Type Record whose [[Operator]] is the function its callee resolves to and whose [[Operands]] holds, for each argument in order, an element that is: the TypeParameter Parse Node where the argument is a reference to an unbound generic parameter; the ~deferred~ Type Record where the argument is itself a |ComputedType| reading one; and otherwise the argument's compile-time value, a Type Object contributing its [[TypeRecord]].</p>
 
+        <p>For a builder with written generic arguments, retain those arguments along with the ordinary arguments and the identities of the enclosing binders they read. When the determining inputs are available, resolve the callee and bind the written list at the call site. Apply the ordinary explicit-call rules for argument placement, constraints, specialization cases and their filters. Evaluate the selected body with its declaration environment and its bindings. An implementation that reuses a result must distinguish different selected functions, captured environments and generic bindings even when the ordinary argument list is empty.</p>
+
         <p>Identity is by that key. SameTypeWithAssumptions compares two ~deferred~ Records by operator identity and SameArgumentList, and Type Objects are interned, so two mentions of `partial(T)` in one generic body are one Type Object before anything is known about `T`. At specialization, each TypeParameter Parse Node among the [[Operands]] is replaced by the parameter's binding, and the application evaluates by <emu-xref href="#sec-evaluatebuildercall"></emu-xref>.</p>
 
         <p>Two compound compile-time constants, arrays or plain objects of compile-time constants, are <dfn id="structurally-equivalent">structurally equivalent</dfn> when they have the same shape and their leaves are pairwise SameValue, a Type Object comparing by identity and a RegExp by its `source` and `flags`. A compound constant argument contributes to an application's identity by structural equivalence rather than by reference, so `pick(User, ['id', 'name'])` written twice is one application although the array is a fresh object at each occurrence.</p>
@@ -844,15 +846,18 @@ f();</code></pre>
           EvaluateBuilderCall (
             _f_: a compile-time-evaluable function,
             _args_: a List,
-          ): either a normal completion containing a Type Object or a throw completion
+            optional _argumentResult_: a Boolean,
+          ): either a normal completion containing an ECMAScript language value or a throw completion
         </h1>
         <dl class="header">
           <dt>description</dt>
           <dd>It evaluates one type-level call, with memoization and a fixpoint for recursion, and checks the contracts of <emu-xref href="#sec-checked-contracts"></emu-xref> against its result.</dd>
         </dl>
         <emu-alg>
+          1. If _argumentResult_ is not present, set _argumentResult_ to *false*.
+          1. Use the evaluation memo and in-flight List for the selected function, its generic bindings and _argumentResult_.
           1. Let _key_ be CanonicalizeType(the Type Record { [[Kind]]: ~deferred~, [[Operator]]: _f_, [[Operands]]: _args_ }).
-          1. If the evaluation memo contains an entry for _key_, return a normal completion containing that entry's Type Object and retaining its type-result context.
+          1. If the evaluation memo contains an entry for _key_, return a normal completion containing that entry's value and retaining its type-result context.
           1. If the in-flight List contains _key_, then
             1. If no placeholder exists for _key_, let the placeholder for _key_ be a fresh Type Object, created without interning and distinguished from every other value.
             1. Return the placeholder for _key_.
@@ -860,7 +865,9 @@ f();</code></pre>
           1. Let _result_ be Completion(the evaluation of the body of _f_ with the elements of _args_ as its arguments under the semantics of this clause).
           1. Remove _key_ from the in-flight List.
           1. Let _value_ be ? _result_.
-          1. If _value_ is not a Type Object, throw a *TypeError* exception.
+          1. If _value_ is not a Type Object, then
+            1. If _argumentResult_ is *false* or a placeholder exists for _key_, throw a *TypeError* exception.
+            1. Return _value_.
           1. Let _context_ be the type-result context retained by _result_, or ~none~ if it retains none.
           1. If a placeholder exists for _key_, then
             1. If _value_ is the placeholder for _key_, throw a *TypeError* exception.
@@ -1278,7 +1285,8 @@ eval("1");</code></pre>
             ComputedType[?Yield, ?Await] Arguments[?Yield, ?Await]</ins>
         </emu-grammar>
 
-        <p>A |ComputedType| is a compile-time type expression and is governed by <emu-xref href="#sec-compile-time-evaluability"></emu-xref>: the call must be compile-time evaluable, and the type the |ComputedType| denotes is the Type Object contained in the normal completion that EvaluateToTypeObject returns for it. Retain that completion's type-result context for contextual typing (<emu-xref href="#sec-contextual-types"></emu-xref>). A call that is not evaluable, that completes abruptly, or that does not produce a Type Object is a type error by the rule stated there.</p>
+        <p>Where a |ComputedType| denotes a type, it is governed by <emu-xref href="#sec-compile-time-evaluability"></emu-xref>: the call must be compile-time evaluable, and the type the |ComputedType| denotes is the Type Object contained in the normal completion that EvaluateToTypeObject returns for it. Retain that completion's type-result context for contextual typing (<emu-xref href="#sec-contextual-types"></emu-xref>). A call that is not evaluable, that completes abruptly, or that does not produce a Type Object is a type error by the rule stated there.</p>
+        <p>In a scalar generic argument or default, the receiving parameter determines the required result kind as specified by <emu-xref href="#sec-bindtypearguments"></emu-xref>. A written generic application in the callee is part of the call, including when the ordinary argument list is empty. Its explicit arguments participate in the dependency and selection rules of <emu-xref href="#sec-deferred-applications"></emu-xref>.</p>
 
         <emu-note>
           <p>The form is additive twice over. Every position in which a |Type| may appear is new syntax, so no existing program contains one; and within the grammar of this specification a |TypeName| followed by `(` derived nothing before this production, so no program written against the earlier grammar changes meaning either. Disambiguation costs one token: after a type reference, `.&lt;` opens type arguments, `(` opens a call, and any other token ends the reference.</p>
@@ -1782,6 +1790,7 @@ eval("1");</code></pre>
           <h1>Matching a Specialization List</h1>
           <p>Matching compares a specialization list with the ordered bindings BindTypeArguments (<emu-xref href="#sec-generic-parameters-as-values"></emu-xref>) produced for an application of the primary declaration. The primary is bound first, by explicit, named, and spread arguments, then the expected type, the value arguments, and the defaults, and the list is then matched against that result. So a capture's name is never an argument a caller can supply, and `Box.&lt;uint32, N: 8&gt;` and `Box.&lt;uint32, 8&gt;` meet the same specializations. Matching evaluates no capture as an argument and runs no code other than the forward computations described below. A match that fails binds nothing, and the next candidate starts from an empty environment.</p>
           <p>A callable group containing a specialization case remains eligible for explicit type arguments even if its ordinary callable signatures have no type parameters. An unresolved case input does not establish that the callee is nongeneric, that a case matches, or that a default portion may replace a supplied portion. Retain the selection dependency until the required inputs are available, using established String or Symbol key identity for metadata captures. A completed no-match retains its ordinary failure, and a known nongeneric callable without such a group retains its type-argument error.</p>
+          <p>For a class or callable case filter, an ordered comparison between a numeric capture and an integer literal explicitly converted to the capture's fixed-width integer domain contributes its bound at the converted value. Both spellings of intrinsic conversion use that value. For example, the bound in `X &lt; (259 := uint8)` is 3. Resolve the target by lexical identity. A declaration-time proof uses only established intrinsic conversions and the interval judgment. A disjunction is impossible only when every alternative is impossible. When a bound or the emptiness of the intersection remains undetermined, the filters supply no proof of disjointness. A concrete application uses the same comparisons when its capture is bound.</p>
           <p><ins>For a class case or a callable case attached to an owner, determine specificity and duplicate coverage over the applications its selector admits. An omitted scalar position imposes the equality specified by the primary's default, including its dependence on earlier positions. With `class Pair&lt;T: type, U: type = T&gt;`, the case `Pair&lt;const X&gt;` admits the same pairs as `Pair&lt;const Y, Y&gt;`, including when both arguments are explicit. It is more specific than `Pair&lt;_, _&gt;` and incomparable with `Pair&lt;_, string&gt;`. The single pair on which both match does not establish inclusion of either set in the other. Apply the usual selection filters and disjointness rules. A matching partial contributes its members under the same equality. Omission introduces no new capture in a case body.</ins></p>
           <emu-clause id="sec-matchspecializationlist" type="abstract operation">
             <h1>
@@ -8619,6 +8628,7 @@ String(fn.&lt;number&gt;(2));</code></pre>
         <dt>description</dt>
         <dd>It binds an application's arguments to a declaration's type parameters &mdash; positional, named, spread, and variadic alike &mdash; and is the one operation every application site performs: a type reference, an expression-position application, `new`, a heritage clause, an explicit call, and the explicit half of a call whose remaining parameters are inferred. Its result is the _bindings_ that SubstituteType consumes, and the identity of the specialization.</dd>
       </dl>
+      <p>Read a scalar default at the receiving parameter's kind, after its preceding bindings have been established in the declaring environment. For a |ComputedType| in a supplied or defaulted scalar position, perform EvaluateBuilderCall with its argument-result flag set to *true*. A type parameter requires a Type Object and retains its type-result context. A value parameter requires a value other than a Type Object and takes the literal Type Record of that value for its ordinary domain check. A Type Object denoting the literal type `3` and the value `3` consequently supply different parameter kinds. Use the admitted binding for identity, reflection and specialization selection, including a selector that omits the primary's defaulted position. A variadic default is evaluated as a tuple type.</p>
       <p>Type aliases and interfaces perform this binding before expansion or canonicalization, just as classes and functions do. Parameter domains and bounds are obligations of the application even when the body does not use the parameter. Named arguments, defaults, packs and dependent bounds use the same ordered bindings. A statically established failure is a type error; an unresolved application retains its obligation until specialization supplies the missing information.</p>
       <p>Expansion or canonicalization of an alias's result does not discharge an unresolved obligation of that alias application. Retain the applied declaration, argument assignment, supplied arguments whose descriptions remain pending, and the declaring environment's captured substitutions independently of the expanded result. When the determining inputs become available, validate the retained application under the existing checking-boundary rules, including when an enclosing generic application supplies those inputs, the alias body omits a constrained parameter, or another alias expands to the same result. A statically closed invalid application in a published callable constraint is refused at that boundary even if the callable is never invoked. An input belonging to an unapplied inner generic declaration remains pending.</p>
       <p>Retained application descriptions remain associated with their producer's source declarations when another Script or Module specializes that producer. A consumer's bindings do not replace the producer's descriptions or the creating context of another application. Retaining an obligation does not create a distinct nominal type for a transparent alias, demand a bypassed default, execute an ordinary function body during type preparation, initialize a binding, or establish reference liveness.</p>
@@ -8718,9 +8728,9 @@ outer.&lt;string&gt;("ok");</code></pre>
           1. If _p_.[[Variadic]] is *false*, then
             1. If _supplied_ is empty, then
               1. If _p_.[[Default]] is ~none~, throw a *TypeError* exception.
-              1. Let _v_ be ? the Type Record the |Type| of _p_.[[Default]] denotes, evaluated over _bindings_, using the declaration role of <emu-xref href="#sec-higher-kinded-parameters"></emu-xref> if _p_.[[Arity]] is greater than 0.
+              1. Let _v_ be ? the Type Record obtained by reading the |Type| of _p_.[[Default]] at the receiving parameter's kind over _bindings_ in the declaration environment, using the declaration role of <emu-xref href="#sec-higher-kinded-parameters"></emu-xref> if _p_.[[Arity]] is greater than 0.
             1. Else,
-              1. Let _v_ be ? the Type Record _supplied_[0] denotes: its [[Type]] where that is not ~none~, and the type its [[Node]] denotes otherwise, using the declaration role of <emu-xref href="#sec-higher-kinded-parameters"></emu-xref> if _p_.[[Arity]] is greater than 0.
+              1. Let _v_ be ? the Type Record _supplied_[0] denotes: its [[Type]] where that is not ~none~, and the Type Record obtained by reading its [[Node]] at the receiving parameter's kind in the caller otherwise, using the declaration role of <emu-xref href="#sec-higher-kinded-parameters"></emu-xref> if _p_.[[Arity]] is greater than 0.
             1. If _p_.[[Arity]] is greater than 0 and _v_ does not denote an unapplied declaration or higher-kinded parameter of that arity as required by <emu-xref href="#sec-higher-kinded-parameters"></emu-xref>, throw a *TypeError* exception.
             1. If _p_.[[Kind]] is ~value~ and _v_.[[Kind]] is ~literal~, set _v_ to the literal type of _v_.[[Value]] converted to _constraint_ as <emu-xref href="#sec-computed-constraints"></emu-xref> binds a literal argument; if the conversion fails, throw a *TypeError* exception.
             1. Else if _p_.[[Kind]] is ~value~ and _v_.[[Kind]] is not ~parameter~, throw a *TypeError* exception.
@@ -8827,6 +8837,7 @@ g([1, 2]); // U is [2].&lt;uint8&gt;, determined before this call.</pre>
         <dt>description</dt>
         <dd>It replaces the generic parameters bound by _bindings_ throughout _t_ and evaluates any deferred application thereby closed, the operation full specialization performs at each distinct application.</dd>
       </dl>
+      <p>A retained scalar argument or default has a receiving parameter and source context in addition to its pending operands. When substitution supplies its last determining input, complete its binding under <emu-xref href="#sec-bindtypearguments"></emu-xref>. Its result is the admitted argument record. Any failure belongs to that application at its required checking boundary.</p>
       <emu-alg>
         1. If _t_.[[Kind]] is ~parameter~, then
           1. For each Record _b_ of _bindings_, do
