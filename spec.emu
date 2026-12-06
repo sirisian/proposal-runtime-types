@@ -69,7 +69,7 @@ contributors: Sirisian
             <tr><td>~intersection~</td><td>[[Members]] (a List of Type Records)</td><td>An intersection type. A value belongs to it if it belongs to every member.</td></tr>
             <tr><td>~tuple~</td><td>[[Elements]] (a List of Tuple Element Records)</td><td>A tuple type of position-wise element types, each element carrying its spread flag and its default.</td></tr>
             <tr><td>~array~</td><td>[[Element]] (a Type Record), [[Extent]] (a non-negative integer or ~dynamic~)</td><td>An array type. [[Extent]] is the fixed length of a `[N].&lt;T&gt;`, or ~dynamic~ for a `[].&lt;T&gt;`.</td></tr>
-            <tr><td>~object~</td><td>[[Properties]] (a List of Property Type Records), [[IndexSignatures]] (a List of Index Signature Records)</td><td>A structural object type or interface type.</td></tr>
+            <tr><td>~object~</td><td>[[Properties]] (a List of Property Type Records), [[IndexSignatures]] (a List of Index Signature Records), optional [[CallSignatures]] and [[ConstructFamilies]]</td><td>A structural object type or interface type.</td></tr>
             <tr><td>~function~</td><td>[[Signatures]] (a List of Signature Records)</td><td>A function type. It has more than one signature when the function is overloaded.</td></tr>
             <tr><td>~reference~</td><td>[[Target]] (a Type Record)</td><td>A reference to a storage location holding a value of the target type, as introduced by `ref`.</td></tr>
             <tr><td>~shared~</td><td>[[Target]] (a Type Record)</td><td>A value type whose storage is shared between the threads of one heap, as introduced by `shared` (<emu-xref href="#sec-threading-shared-modifier"></emu-xref>). A value of it is a value of its [[Target]]; what the modifier decides is where the storage lives and what a checker may assume of it.</td></tr>
@@ -447,6 +447,7 @@ contributors: Sirisian
             1. Return the Type Record { [[Kind]]: ~deferred~, [[Operator]]: _t_.[[Operator]], [[Operands]]: _args_ }.
           1. If _t_.[[Kind]] is ~object~, then
             1. Let _c_ be the canonical form of _t_ defined alongside that kind, with each contained Type Record canonicalized.
+            1. Canonicalize each present operation signature and its contained Type Records. Preserve construct parameter labels and the boundaries of independent families.
             1. For each Property Record _p_ of _c_.[[Properties]], do
               1. If _p_.[[Optional]] is *false* and _p_.[[Type]] is `never`, return `never`.
             1. Return _c_.
@@ -1513,6 +1514,7 @@ eval("1");</code></pre>
             PropertyName[?Yield, ?Await] `?`? TypeAnnotation[?Yield, ?Await] Initializer[+In, ?Yield, ?Await]?
             PropertyName[?Yield, ?Await] `?`? MethodSignature[?Yield, ?Await]
             MethodSignature[?Yield, ?Await]
+            `new` MethodSignature[?Yield, ?Await]
             IndexSignature[?Yield, ?Await]
 
           MethodSignature[Yield, Await] :
@@ -1526,9 +1528,17 @@ eval("1");</code></pre>
           <p>Members are separated by either `,` or `;`, and a trailing separator is permitted, so both `{ x: float32, y: float32 }` and `{ x: float32; y: float32; }` are written. A `?` marks an optional member.</p>
         </emu-note>
 
-        <p><ins>A |MethodSignature| with no |PropertyName| is a <dfn id="call-signature">call signature</dfn>. An object type or interface whose members are all call signatures denotes the ~function~ Type Record whose [[Signatures]] are those signatures in declaration order, so `{ (uint32): uint32 }` is `(uint32) =&gt; uint32` written with braces, `{ (uint32): uint32; (string): string }` is the overloaded function type the arrow form cannot spell, and `{ &lt;T: type&gt;(x: T): T }` is a generic one (<emu-xref href="#sec-function-types"></emu-xref>). A call signature's |TypeParameters| are subject to the same early errors as a function type's. It is a type error for an object type to mix call signatures with named members or an index signature: this specification gives a callable value a function type and a keyed value an object type, and the design writes no shape that is both.</ins></p>
+        <p>A |MethodSignature| without a |PropertyName| or a leading `new` is a <dfn id="call-signature">call signature</dfn>. A body containing only call signatures denotes the same ~function~ Type Record as its arrow spelling. A structural type may combine calls, construction, named members and index signatures. Each operation has its own list of overloads in declaration order.</p>
 
-        <p>The |PropertyName| in `{ new(_s_: string): string }` is the String *"new"*. The quoted spelling has the same key. The signature types an invocation of that property with its receiver. It contributes no construct signature. A structural contract consisting of named members can be satisfied both by an ordinary object and by a constructor with those members. It supplies no evidence by itself for accepting or rejecting the holder as a constructor, for selecting its arguments, or for typing the result of construction.</p>
+        <emu-clause id="sec-construct-signatures">
+          <h1>Construct Signatures</h1>
+          <p>`new (id: uint8) =&gt; R` and `{ new(id: uint8): R }` describe direct construction of the holder. The same member may occur in an interface. Only the literal unescaped, unquoted, nonoptional `new` before a method signature selects this grammar alternative. A quoted, computed, escaped or optional property keeps its property key. Thus `"new"(s: string): string` types a method call on the holder. Class bodies and object literals use their ordinary grammar.</p>
+          <p>The operation reuses function type parameters, argument labels, omission, rest and reference permissions. A construct signature cannot declare a receiver. Its normal result is its object-valued portion. An absent result annotation or ~any~ gives `object`. A non-empty primitive-only result and `void` are formation errors. `never` declares that construction cannot return normally. Check a dependent result again when its type parameters are bound.</p>
+          <p>Admission first resolves a constructor operand as for `new`, including supported class and array Type Objects, and requires IsConstructor. A known abstract class cannot promise direct construction. Consult the constructor's own signature evidence where available. Every promised input list must be admitted, including omission, label placement and writable reference permissions. A constructible opaque ECMAScript value may satisfy a positional view. A view can route its own public label to that positional slot. Actual declaration evidence is required for reference passing and public specialization. Admission performs no trial construction and reads no candidate JavaScript properties to discover constructibility. Keyed requirements on a hybrid are checked separately.</p>
+          <p>Construct contracts travel with their typed use. Evaluate the operand and arguments once in source order, select the visible overload by inputs, and bind its arguments by the usual argument rules. A union requires an admitted input list for every possible target. Each applicable independently inherited or intersected family contributes its normal-result requirement. The resulting type intersects requirements for one target and unions results across possible targets. A view accepts broader input types and guarantees narrower result types under subtyping. An unchanged argument list must have compatible routing across all participating views.</p>
+          <p>Construct the selected value once. Propagate abrupt completion. On normal completion check the actual object against the selected result, including a constructor's replacement object, and throw a TypeError on failure. Return that same object on success. This obligation belongs to the typed expression or storage location. It does not grant permission to call a class as a function and does not add a contract to another alias of the constructor.</p>
+          <p>The intrinsic Reflect.construct validates target and newTarget before reading its array-like list. Apply the target view's argument checks once the list is available. Check its direct result when newTarget is absent or resolves to the same constructor. An independent newTarget supplies only an object result. A replaced property invokes its actual function.</p>
+        </emu-clause>
 
         <p>A member may be declared `readonly`, which sets the [[Readonly]] field of the Property Type Record it contributes. A write to a `readonly` member is a type error, at compile time where the type of the base is known and at run time otherwise. A form that stores back to the member, including a compound assignment's binary fallback and an increment or decrement, is a write. A declared compound operator instead invokes a method without replacing the member (<emu-xref href="#sec-user-defined-operators"></emu-xref>), so that invocation is permitted through a `readonly` member. Where the member holds a reference, the operator updates the object the member refers to. Where it holds a value of a value type, the operator's *this* is that value, read-only (<emu-xref href="#sec-readonly-inline-values"></emu-xref>), and a store the operator makes to it throws a *TypeError*. `readonly` fixes here what it fixes for a field (<emu-xref href="#sec-typed-classes"></emu-xref>), the member's own storage: not the object a member of a reference type refers to, and every part of the value a member of a value type holds (<emu-xref href="#sec-readonly-inline-values"></emu-xref>).</p>
         <emu-note>
@@ -1561,6 +1571,7 @@ eval("1");</code></pre>
         <emu-grammar type="definition">
           <ins>FunctionType[Yield, Await] :
             TypeParameters[?Yield, ?Await]? FunctionTypeParameters[?Yield, ?Await] `=&gt;` Type[?Yield, ?Await]
+            `new` TypeParameters[?Yield, ?Await]? FunctionTypeParameters[?Yield, ?Await] `=&gt;` Type[?Yield, ?Await]
 
           FunctionTypeParameters[Yield, Await] :
             CoverParenthesizedTypeAndFunctionTypeParameters[?Yield, ?Await]
@@ -3888,7 +3899,7 @@ new C().m()();</code></pre>
               <tr><td>`Array.from`</td><td>`(items: Iterable.&lt;`_T_`&gt;): [` `]` `.` `&lt;`_T_`&gt;`, and with a mapping callback `(items, mapFn: (value: `_T_`, index: uint64) =&gt; `_U_`): [` `]` `.` `&lt;`_U_`&gt;`</td></tr>
               <tr><td>`Array.of`</td><td>`(...items: [` `]` `.` `&lt;`_T_`&gt;): [` `]` `.` `&lt;`_T_`&gt;`, where every argument is of one type _T_</td></tr>
               <tr><td>`Iterator.from`</td><td>`(items: Iterable.&lt;`_T_`&gt;): Iterator.&lt;`_T_`&gt;`</td></tr>
-              <tr><td>`Object.keys`</td><td>`(o: object): [` `]` `.` `&lt;string&gt;`</td></tr>
+              <tr><td>`Object.keys`</td><td>`(o: object)`, returning a fresh ordinary Array initially containing String keys.</td></tr>
               <tr><td>`Promise.all`</td><td>`(promises: Iterable.&lt;Promise.&lt;`_R_`, `_E_`&gt;&gt;): Promise.&lt;[` `]` `.` `&lt;`_R_`&gt;, `_E_`&gt;`</td></tr>
               <tr><td>`Promise.race`</td><td>`(promises: Iterable.&lt;Promise.&lt;`_R_`, `_E_`&gt;&gt;): Promise.&lt;`_R_`, `_E_`&gt;`</td></tr>
               <tr><td>`Promise.any`</td><td>`(promises: Iterable.&lt;Promise.&lt;`_R_`, `_E_`&gt;&gt;): Promise.&lt;`_R_`, AggregateError&gt;`</td></tr>
@@ -3904,6 +3915,7 @@ new C().m()();</code></pre>
             </tbody>
           </table>
         </emu-table>
+        <p>The ordinary Array results created by `Object.keys`, `Object.getOwnPropertyNames`, and the default string-separator path of `String.prototype.split` have the length and element-store semantics of the pinned edition. Knowledge of their initial contents gives them no lasting element type. A receiving array annotation applies the usual adoption rules to the actual result, including an empty Array. An independently provided @@split method returns its own completion. Aliasing or borrowing the original builtin does not change these rules.</p>
         <p><ins>`Promise.reject` resolves with `never`, there being no value a rejected promise produces, and `Promise.allSettled` REJECTS with *undefined*, every outcome being reported as a settled result rather than raised. `PromiseSettledResult.&lt;`_R_`, `_E_`&gt;` is `{ status: string, value?: `_R_`, reason?: `_E_` }`, structural in the way <emu-xref href="#sec-iteration-types"></emu-xref>'s records are rather than a nominal, so a program may write the shape.</ins></p>
         <p><ins>`Array.fromAsync` AWAITS each element: an element that is a promise contributes what it resolves with, so a collection of `Promise.&lt;`_T_`, `_E_`&gt;` yields `[` `]` `.` `&lt;`_T_`&gt;` and not an array of promises. Its two forms are distinguished by how many arguments the call passes, as `Array.from`'s are.</ins></p>
         <p><ins>`Object.values` and `Object.entries` take _V_ from the argument's index signature where it has one, and from the join of its own property types otherwise - an index signature over an object being what that join means. `Object.freeze` and its siblings answer the object they were given, so a type crossing one is not lost.</ins></p>
@@ -4702,6 +4714,8 @@ new C().m()();</code></pre>
           1. If _t_.[[Kind]] is ~literal~, return SameValue(_value_, _t_.[[Value]]).
           1. If _t_.[[Kind]] is ~object~, then
             1. If _value_ is not an Object, return *false*.
+            1. If _t_ has [[ConstructFamilies]], require the construction capability and declaration evidence of <emu-xref href="#sec-construct-signatures"></emu-xref>. If that requirement fails, return *false*.
+            1. If _t_ has [[CallSignatures]] and _value_ does not admit that call operation, return *false*.
             1. For each Property Type Record _p_ of _t_.[[Properties]], do
               1. Let _present_ be ? HasProperty(_value_, _p_'s key).
               1. If _present_ is *false*, then
@@ -6651,6 +6665,7 @@ value class C implements I {
         </dl>
         <p>A required target property needs independent evidence of presence in the source. An index signature constrains values at matching keys; it does not provide a missing named property, whether the key is a String or a Symbol. An optional target still permits absence. The same presence requirement applies to readonly targets; readonly affects value variance rather than existence.</p>
         <emu-alg>
+          1. If _t_ requires a call or construct operation whose input domain, argument routing, or result obligations _s_ does not supply, return *false* (<emu-xref href="#sec-construct-signatures"></emu-xref>).
           1. For each element _q_ of _t_.[[Properties]], do
             1. Let _p_ be the element of _s_.[[Properties]] whose [[Key]] is _q_.[[Key]], or ~empty~ if there is none.
             1. If _p_ is ~empty~, then
@@ -7046,7 +7061,7 @@ h.handle({}); // TypeError at the string parameter</code></pre>
 
       <p>An interface declaration <em>extends</em> the types its |InterfaceHeritage| names, its <dfn>bases</dfn>. It is a Syntax Error if an |InterfaceHeritage| belongs to a `partial` interface declaration: what an interface extends is stated once, by its primary declaration, as a class's layout is fixed by its primary declaration, and a contribution adds members only.</p>
       <ul>
-        <li>Each entry of the |InterfaceExtendsList| is resolved as an `implements` target is, with the identity a transparent alias retains, the arguments the common binder establishes, and the declaration identity of this clause. It is a type error unless the entry denotes an interface type, an ~object~ type, an ~array~, ~tuple~ or ~function~ type, or an ~intersection~ of these. A class has no structural form (<emu-xref href="#sec-object-types"></emu-xref>) and is refused, as are a primitive, an enum, a ~union~, a type parameter, and a dependent record type, whose predicate an interface has no clause to carry. A ~function~ base is permitted only to an interface whose own members are all call signatures, by the rule of <emu-xref href="#sec-object-types"></emu-xref> that call signatures do not mix with named members.</li>
+        <li>Each entry of the |InterfaceExtendsList| is resolved as an `implements` target is, with the identity a transparent alias retains, the arguments the common binder establishes, and the declaration identity of this clause. It is a type error unless the entry denotes an interface type, an ~object~ type, an ~array~, ~tuple~ or ~function~ type, or an ~intersection~ of these. A class has no structural form (<emu-xref href="#sec-object-types"></emu-xref>) and is refused, as are a primitive, an enum, a ~union~, a type parameter, and a dependent record type, whose predicate an interface has no clause to carry. A ~function~ base contributes its call signatures. Each inherited construct family keeps its own applicable result obligations (<emu-xref href="#sec-construct-signatures"></emu-xref>).</li>
         <li>The interface refines (<emu-xref href="#sec-issubtype"></emu-xref>) each base that is an interface type, at the arguments its declaration gives: these are the declarations its declaration extends. A class that implements the interface therefore refines each of them too. Arguments are compared as they are for `implements`. The resolved bases are retained with the interface's declaration identity, as a class's `implements` contracts are, so the interface of one activation extends the bases of that activation and no other. A base that is not an interface type declares nothing; the interface is a subtype of it through its structural form.</li>
         <li>The members of the interface are its own and those of every base, which is the structural form of <emu-xref href="#sec-object-types"></emu-xref>. An own member replaces an inherited member of the same key, and it is a type error unless it satisfies the member it replaces as a class member satisfies an interface's: a read-only member's type is a subtype of the replaced member's, a writable member's type is the same type, a method is compared by its signature, and a required member does not become optional.</li>
         <li>Where two bases supply a member of one key, the interface has the one that satisfies the other, and two that satisfy each other are one member. It is a type error where neither satisfies the other and the interface does not declare the key itself. A member that reaches the interface from one declaration by two paths is one member. The order of the bases has no effect.</li>
@@ -7304,7 +7319,7 @@ h.handle({}); // TypeError at the string parameter</code></pre>
             <tr><td>*"intersection"*</td><td>`members`, a List of Type Objects, in the canonical order.</td></tr>
             <tr><td>*"tuple"*</td><td>`elements`, a List of records with `type` (a Type Object), `rest`, and `initial`.</td></tr>
             <tr><td>*"array"*</td><td>`element`, a Type Object; `extent`, a non-negative integer or *undefined* for a dynamic length.</td></tr>
-            <tr><td>*"object"*</td><td>`properties`, a List of records with `name` (a String or Symbol), `type` (a Type Object), `optional`, `readonly`, and `initial`; `indexSignatures`, a List of records with `key` and `value` (Type Objects).</td></tr>
+            <tr><td>*"object"*</td><td>`properties`, a List of records with `name` (a String or Symbol), `type` (a Type Object), `optional`, `readonly`, and `initial`; `indexSignatures`, a List of records with `key` and `value` (Type Objects). The optional `call` is a function Type Object. The optional `construct` is a function description node that preserves public parameter labels. For independent construction families, `constructFamilies` lists their function description nodes.</td></tr>
             <tr><td>*"function"*</td><td>`signatures`, in declaration order, each a record with `parameters` (records with `type`, `name`, `index`, `optional`, `rest`, `initial`, and `metadata`), `return` (a record with `type` and `metadata`), `thisType` (a Type Object or *undefined*), and `narrows` (a List of records with `target`, a String or the String *"this"*, and `type`, a Type Object). The `metadata` properties are always *undefined* here and are populated only where the same shape reflects a declaration (<emu-xref href="#sec-decorators"></emu-xref>).</td></tr>
             <tr><td>*"reference"*</td><td>`target`, a Type Object: the `ref` borrow type of <emu-xref href="#sec-type-expressions"></emu-xref>.</td></tr>
           </tbody>
