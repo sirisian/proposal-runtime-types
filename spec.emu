@@ -8073,7 +8073,7 @@ h.handle({}); // TypeError at the string parameter</code></pre>
             <tr><td>references.md</td><td>Specified: the `ref` type is in the grammar and the borrowing rules are <emu-xref href="#sec-references-and-borrowing"></emu-xref>; a returned reference is consumed as a location by the forms of <emu-xref href="#sec-location-consuming-contexts"></emu-xref>, and a borrow of an `SoA` element is <emu-xref href="#sec-soa-references"></emu-xref>; a destructuring `ref` member is <emu-xref href="#sec-typed-destructuring"></emu-xref>; the deferred form (a user iterator or callback yielding references) is noted there.</td></tr>
             <tr><td>threading.md</td><td>Specified by <emu-xref href="#sec-threading"></emu-xref>: threads and their lifetime, the scheduling of promise reactions across them, `callThread` and cancellation, the `shared` modifier's placement and stability rules, shared typed memory as events of the memory model, `Atomics` over typed values, Lock, Condition, and ThreadLocal, and parallel iteration. The host latitude that remains is listed at its hook (<emu-xref href="#table-extension-hooks"></emu-xref>).</td></tr>
             <tr><td>ranges.md</td><td>Partially specified: the range literals, the Range value, and its iteration are <emu-xref href="#sec-range-literals"></emu-xref> atop the hook of <emu-xref href="#sec-ranges"></emu-xref>; the interval in the type and its specialization, the `uint8.&lt;1..=6&gt;` bounds desugaring, slicing to a view, and the random and Temporal integrations are deferred.</td></tr>
-            <tr><td>serialization.md</td><td>Partially specified: typed JSON parsing (the `JSON.parse.&lt;_T_&gt;` overload and its converting, validating walk) is <emu-xref href="#sec-typed-json-parsing"></emu-xref>, atop the boundary and metadata machinery the core already gives; the deferred surface (class targets, the exact wide numerics, typed `JSON.stringify`, streaming, typed JSON modules, `structuredClone`, and the binary layout) is noted there. <emu-xref href="#sec-types-across-agents"></emu-xref> is the adjacent normative text.</td></tr>
+            <tr><td>serialization.md</td><td>Partially specified: typed JSON parsing (the `JSON.parse.&lt;_T_&gt;` overload, including sized integers and class targets) is <emu-xref href="#sec-typed-json-parsing"></emu-xref>, atop the boundary and metadata machinery the core already gives; the deferred surface (exact `decimal128` and `bigint` parsing, typed `JSON.stringify`, streaming, typed JSON modules, `structuredClone`, and the binary layout) is noted there. <emu-xref href="#sec-types-across-agents"></emu-xref> is the adjacent normative text.</td></tr>
             <tr><td>soa.md</td><td>The type and its layout: <emu-xref href="#sec-structure-of-arrays"></emu-xref>; array views, which its own view form follows, are <emu-xref href="#sec-array-views"></emu-xref>. A reference into an `SoA` is <emu-xref href="#sec-soa-references"></emu-xref>, with its liveness rules in <emu-xref href="#sec-reference-liveness"></emu-xref>; the element and view semantics are still to come.</td></tr>
             <tr><td>regexp.md</td><td>Partially specified: the capture-type inference of a literal is <emu-xref href="#sec-typed-regular-expressions"></emu-xref>; the match-result surface it enables (the typed exec result and group-name checking, the typed String methods, the flag-dependent shapes, composition, and string narrowing) is deferred and noted there.</td></tr>
             <tr><td>random.md</td><td>Deferred; a library extension.</td></tr>
@@ -13572,14 +13572,80 @@ let m: uint8 = do {
 
   <emu-clause id="sec-typed-json-parsing">
     <h1>Typed JSON Parsing</h1>
-    <p>`JSON.parse` gains a generic overload, written `JSON.parse.&lt;_T_&gt;(_text_)`, that parses and validates in one pass. The Static Type of the call `JSON.parse.&lt;_T_&gt;(_text_)` is _T_, since the value it produces has been converted against _T_; the two-argument reviver form is the untyped overload and has the Static Type `any`. It parses _text_ as JSON, which is a *SyntaxError* on malformed input exactly as the untyped `JSON.parse` is, and then converts the resulting value against _T_ by <emu-xref href="#sec-coercejsonvalue"></emu-xref>. Well-formed JSON that does not satisfy _T_ is a *TypeError* naming the path at which the mismatch occurred, so a typed `catch (_e_: SyntaxError)` and `catch (_e_: TypeError)` separate a malformed document from a well-formed one of the wrong shape.</p>
-    <p>A JSON array coerces against an ~array~ type, whose extent it must match where that is fixed, and against a ~tuple~ type, whose admitted lengths it must be one of and whose positions type its elements one by one, with a short array taking the trailing positions' declared defaults. Validation is otherwise layered as any other boundary in this specification: a leaf is checked against its type as it is reached, a parameterized type consults its metadata's validation judgment (<emu-xref href="#sec-isoftype"></emu-xref>), and a class or record `where` clause runs once the target is filled, as the construction boundary check. Unlike the general boundary of <emu-xref href="#sec-requiretype"></emu-xref>, which distinguishes a *RangeError* for a numeric value the target cannot represent, every failure here is a *TypeError*: in a parsed document the type is the schema, so a value outside a field's range violates the schema rather than overflowing an arithmetic. The overload takes no reviver, since a reviver observes the intermediate untyped graph this feature exists not to build.</p>
+    <p>The Static Type of `JSON.parse.&lt;_T_&gt;(_text_)` is _T_. The generic overload takes no reviver. The ordinary two-argument form retains its Static Type `any` and its ordinary behaviour. When the generic overload of %JSON.parse% is called with type argument _T_ and argument _text_, it performs the following steps.</p>
+    <emu-alg>
+      1. Let _string_ be ? ToString(_text_).
+      1. Let _parsed_ be ? ParseJSON(_string_).
+      1. Let _source_ be CreateJSONParseRecord(_parsed_.[[ParseNode]], the empty String, _parsed_.[[Value]]).
+      1. Return ? CoerceJSONValue(_parsed_.[[Value]], _T_, the empty String, _source_).
+    </emu-alg>
+    <p>Malformed input throws a *SyntaxError* before schema conversion, including field initialization and user-defined conversions. A schema mismatch throws a *TypeError* identifying its path, including when a number is outside a field's range. A parameterized type consults its metadata's validation judgment (<emu-xref href="#sec-isoftype"></emu-xref>). A class or record `where` clause runs at its construction boundary.</p>
+    <p>During this conversion each non-root JSON Parse Record is associated with the own data property that supplied it. An update of attributes alone preserves the association. Deleting the property, changing it to an accessor, or defining its value again ends that association, even if the new value is the same under SameValue. This rule applies only to typed parsing. The association is private to the operation and confers no permission to read or write a location.</p>
+
+    <emu-clause id="sec-jsonmembersource" type="abstract operation">
+      <h1>
+        JSONMemberSource (
+          _source_: a JSON Parse Record or ~empty~,
+          _key_: a property key or a non-negative integer,
+        ): a JSON Parse Record or ~empty~
+      </h1>
+      <dl class="header">
+        <dt>description</dt>
+        <dd>It finds the surviving token for an array index or decoded property key without performing a property access. CreateJSONParseRecord uses the last definition of each name, including names written with different escapes.</dd>
+      </dl>
+      <emu-alg>
+        1. If _source_ is ~empty~, return ~empty~.
+        1. Let _child_ be ~empty~.
+        1. If _key_ is a non-negative integer, then
+          1. If _key_ &lt; the number of elements in _source_.[[Elements]], set _child_ to _source_.[[Elements]][_key_].
+        1. Else,
+          1. For each JSON Parse Record _entry_ of _source_.[[Entries]], do
+            1. If SameValue(_entry_.[[Key]], _key_) is *true*, set _child_ to _entry_.
+        1. If _child_ is ~empty~ or its association with the original data property has ended, return ~empty~.
+        1. Return _child_.
+      </emu-alg>
+    </emu-clause>
+
+    <emu-clause id="sec-jsoninteger" type="abstract operation">
+      <h1>
+        JSONInteger (
+          _value_: a Number,
+          _type_: a sized integer Type Record,
+          _path_: a String,
+          _source_: a JSON Parse Record or ~empty~,
+        ): either a normal completion containing an ECMAScript language value or a throw completion
+      </h1>
+      <dl class="header">
+        <dt>description</dt>
+        <dd>It admits an exact mathematical integer at _path_. A supplied JSON number has a decimal source even when its ordinary Number value is zero or infinite.</dd>
+      </dl>
+      <emu-alg>
+        1. Let _n_ be 0.
+        1. If _source_ is ~empty~, then
+          1. If _value_ is not finite, throw a *TypeError* exception identifying _path_.
+          1. Set _n_ to ℝ(_value_).
+        1. Else,
+          1. Let _token_ be the source text matched by _source_.[[ParseNode]].
+          1. Let _coefficient_ be the non-negative integer denoted in base 10 by the digits of the significand of _token_, ignoring its decimal point.
+          1. Let _fraction_ be the number of those digits after the decimal point, or 0 if there is no decimal point.
+          1. Let _exponent_ be the signed decimal exponent of _token_, or 0 if absent.
+          1. Set _n_ to _coefficient_ × 10<sup>_exponent_ − _fraction_</sup>.
+          1. If _token_ begins with a minus sign, set _n_ to -_n_.
+        1. If _n_ is not an integer in the range of _type_, throw a *TypeError* exception identifying _path_.
+        1. Return the value of _type_ whose mathematical value is _n_.
+      </emu-alg>
+      <emu-note>
+        <p>Both signs of zero give the integer 0. The calculation is exact and does not require materializing powers of ten. An implementation can check the decimal point's position, discard only zero fractional digits and bound accumulation by the target width.</p>
+      </emu-note>
+    </emu-clause>
+
     <emu-clause id="sec-coercejsonvalue" type="abstract operation">
       <h1>
         CoerceJSONValue (
           _value_: an ECMAScript language value,
           _type_: a Type Record,
           _path_: a String,
+          _source_: a JSON Parse Record or ~empty~,
         ): either a normal completion containing an ECMAScript language value or a throw completion
       </h1>
       <dl class="header">
@@ -13587,12 +13653,13 @@ let m: uint8 = do {
         <dd>It converts the JSON _value_ into _type_, or returns a throw completion whose value is a *TypeError* describing _path_. It may call user code, since converting a structural type reads and writes properties.</dd>
       </dl>
       <emu-alg>
+        1. If _source_ is not ~empty~ and SameValue(_source_.[[Value]], _value_) is *false*, set _source_ to ~empty~.
         1. If _type_.[[Kind]] is ~any~, return _value_.
-        1. If _type_.[[Kind]] is ~reference~ or _type_.[[Kind]] is ~shared~, return ? CoerceJSONValue(_value_, _type_.[[Target]], _path_).
+        1. If _type_.[[Kind]] is ~reference~ or _type_.[[Kind]] is ~shared~, return ? CoerceJSONValue(_value_, _type_.[[Target]], _path_, _source_).
         1. If _type_ is a composite type (<emu-xref href="#sec-composite-types"></emu-xref>), then
           1. If _type_ is the top composite type, throw a *TypeError* exception.
           1. Let _shape_ be the shape of _type_.
-          1. Let _data_ be ? CoerceJSONValue(_value_, _shape_, _path_).
+          1. Let _data_ be ? CoerceJSONValue(_value_, _shape_, _path_, _source_).
           1. If _shape_.[[Kind]] is ~tuple~, then
             1. Let _elements_ be a new empty List.
             1. Let _len_ be ! LengthOfArrayLike(_data_).
@@ -13608,7 +13675,7 @@ let m: uint8 = do {
         1. If _type_.[[Kind]] is ~primitive~, then
           1. If _type_ is a numeric type, then
             1. If _value_ is not a Number, throw a *TypeError* exception.
-            1. If _type_ is a sized integer type and the mathematical value of _value_ is not an integer in the range of _type_, throw a *TypeError* exception.
+            1. If _type_ is a sized integer type, return ? JSONInteger(_value_, _type_, _path_, _source_).
             1. If _type_ is the `number` type, return _value_.
             1. Return _value_ converted to _type_ by <emu-xref href="#table-numeric-conversions"></emu-xref>.
           1. If _type_ is the `string` type, then
@@ -13625,8 +13692,16 @@ let m: uint8 = do {
           1. If SameValue(_value_, _type_.[[Value]]) is *true*, return _value_.
           1. Throw a *TypeError* exception.
         1. If _type_.[[Kind]] is ~union~, then
-          1. For each element _m_ of _type_.[[Members]], do
-            1. Let _r_ be Completion(CoerceJSONValue(_value_, _m_, _path_)).
+          1. Let _remaining_ be a copy of _type_.[[Members]].
+          1. If _value_ is a Number, then
+            1. If any member of _remaining_ is the `number` type or has [[Kind]] ~any~, return _value_.
+            1. Let _integers_ be the List of sized integer types in _remaining_, ordered by increasing width, unsigned before signed at the same width (<emu-xref href="#sec-selectunionmember"></emu-xref>).
+            1. For each element _integer_ of _integers_, do
+              1. Remove _integer_ from _remaining_.
+              1. Let _attempt_ be Completion(JSONInteger(_value_, _integer_, _path_, _source_)).
+              1. If _attempt_ is a normal completion, return _attempt_.[[Value]].
+          1. For each element _m_ of _remaining_, do
+            1. Let _r_ be Completion(CoerceJSONValue(_value_, _m_, _path_, _source_)).
             1. If _r_ is a normal completion, return _r_.[[Value]].
           1. Throw a *TypeError* exception.
         1. If _type_.[[Kind]] is ~array~, then
@@ -13636,9 +13711,9 @@ let m: uint8 = do {
           1. Let _elements_ be a new empty List.
           1. Let _i_ be 0.
           1. Repeat, while _i_ &lt; _len_,
-            1. Let _element_ be the element of _value_ at index _i_.
+            1. Let _element_ be ? Get(_value_, ! ToString(𝔽(_i_))).
             1. Let _elementPath_ be the string-concatenation of _path_, the code unit 0x005B (LEFT SQUARE BRACKET), the decimal representation of _i_ as a String, and the code unit 0x005D (RIGHT SQUARE BRACKET).
-            1. Let _converted_ be ? CoerceJSONValue(_element_, _type_.[[Element]], _elementPath_).
+            1. Let _converted_ be ? CoerceJSONValue(_element_, _type_.[[Element]], _elementPath_, JSONMemberSource(_source_, _i_)).
             1. Append _converted_ to _elements_.
             1. Set _i_ to _i_ + 1.
           1. Return CreateArrayFromList(_elements_).
@@ -13646,18 +13721,20 @@ let m: uint8 = do {
           1. If _value_ is not an Array, throw a *TypeError* exception.
           1. Let _len_ be ? LengthOfArrayLike(_value_).
           1. If _len_ is not a length _type_ admits (<emu-xref href="#sec-array-membership"></emu-xref>), throw a *TypeError* exception.
+          1. Determine the receiving positions in the effective sequence as in <emu-xref href="#sec-array-and-tuple-types"></emu-xref>. Where multiple scalar rests require a count assignment, retain each element and its JSONMemberSource result in index order. Use JSON admission at those positions in the ordinary count assignment, without invoking user code to probe a candidate.
           1. Let _elements_ be a new empty List.
           1. Let _i_ be 0.
           1. Repeat, while _i_ &lt; _len_,
-            1. Let _element_ be the element of _value_ at index _i_.
+            1. Let _element_ be the retained element at _i_ if present, and ? Get(_value_, ! ToString(𝔽(_i_))) otherwise.
+            1. Let _child_ be the retained source at _i_ if present, and JSONMemberSource(_source_, _i_) otherwise.
             1. Let _elementPath_ be the string-concatenation of _path_, the code unit 0x005B (LEFT SQUARE BRACKET), the decimal representation of _i_ as a String, and the code unit 0x005D (RIGHT SQUARE BRACKET).
-            1. Let _converted_ be ? CoerceJSONValue(_element_, the [[Type]] of the element of _type_.[[Elements]] that receives position _i_, _elementPath_).
+            1. Let _converted_ be ? CoerceJSONValue(_element_, the type receiving position _i_ in the effective sequence of _type_, _elementPath_, _child_).
             1. Append _converted_ to _elements_.
             1. Set _i_ to _i_ + 1.
-          1. For each element _e_ of _type_.[[Elements]] whose position is not less than _len_, do
+          1. For each element _e_ of the effective sequence of _type_ whose position is not less than _len_, do
             1. If _e_.[[Rest]] is *false*, then
               1. Assert: _e_.[[Initial]] is not ~none~, since a tuple's defaults are trailing (<emu-xref href="#sec-array-and-tuple-types"></emu-xref>) and _len_ is a length _type_ admits.
-              1. Append _e_.[[Initial]] to _elements_.
+              1. Append ? ConvertValue(_e_.[[Initial]], RuntimeTypeOf(_e_.[[Initial]]), _e_.[[Type]]) to _elements_.
           1. Return CreateArrayFromList(_elements_).
         1. If _type_.[[Kind]] is ~object~, then
           1. If _value_ is not an Object or _value_ is an Array, throw a *TypeError* exception.
@@ -13669,7 +13746,7 @@ let m: uint8 = do {
               1. If _accepted_ is *false* and _s_ accepts _k_, then
                 1. Let _kv_ be ? Get(_value_, _k_).
                 1. Let _keyPath_ be the string-concatenation of _path_, the code unit 0x002E (FULL STOP), and _k_.
-                1. Let _converted_ be ? CoerceJSONValue(_kv_, _s_'s value type, _keyPath_).
+                1. Let _converted_ be ? CoerceJSONValue(_kv_, _s_'s value type, _keyPath_, JSONMemberSource(_source_, _k_)).
                 1. Perform ! CreateDataPropertyOrThrow(_result_, _k_, _converted_).
                 1. Set _accepted_ to *true*.
             1. If _accepted_ is *false*, throw a *TypeError* exception.
@@ -13678,7 +13755,7 @@ let m: uint8 = do {
             1. If _present_ is *true*, then
               1. Let _pv_ be ? Get(_value_, _p_'s key).
               1. Let _fieldPath_ be the string-concatenation of _path_, the code unit 0x002E (FULL STOP), and _p_'s key.
-              1. Let _converted_ be ? CoerceJSONValue(_pv_, _p_'s type, _fieldPath_).
+              1. Let _converted_ be ? CoerceJSONValue(_pv_, _p_'s type, _fieldPath_, JSONMemberSource(_source_, _p_'s key)).
               1. Perform ! CreateDataPropertyOrThrow(_result_, _p_'s key, _converted_).
             1. Else if _p_ is optional, then
               1. If _p_'s [[Initial]] is not ~none~, perform ! CreateDataPropertyOrThrow(_result_, _p_'s key, _p_'s [[Initial]]).
@@ -13686,15 +13763,16 @@ let m: uint8 = do {
               1. Throw a *TypeError* exception.
           1. Return _result_.
         1. If _type_.[[Kind]] is ~parameterized~, then
-          1. Let _base_ be ? CoerceJSONValue(_value_, _type_.[[Base]], _path_).
+          1. Let _base_ be ? CoerceJSONValue(_value_, _type_.[[Base]], _path_, _source_).
           1. If ? IsOfType(_base_, _type_) is *false*, throw a *TypeError* exception.
           1. Return _base_.
         1. If _type_.[[Kind]] is ~nominal~, then
           1. If _type_ is an enum type, then
-            1. If _value_ equals the value of an enumerator of _type_, return that enumerator.
+            1. If the underlying type of _type_ is a sized integer type, set _value_ to ? CoerceJSONValue(_value_, the underlying type of _type_, _path_, _source_).
+            1. If _value_ equals the value of an enumerator of _type_ at its underlying type, return that enumerator.
             1. Throw a *TypeError* exception.
-          1. If _type_ denotes a class, return ? CoerceJSONClass(_value_, _type_, _path_).
-          1. If _type_ has a structural form, return ? CoerceJSONValue(_value_, that form, _path_).
+          1. If _type_ denotes a class, return ? CoerceJSONClass(_value_, _type_, _path_, _source_).
+          1. If _type_ has a structural form, return ? CoerceJSONValue(_value_, that form, _path_, _source_).
         1. Throw a *TypeError* exception.
       </emu-alg>
     </emu-clause>
@@ -13705,16 +13783,20 @@ let m: uint8 = do {
           _value_: an ECMAScript language value,
           _type_: a Type Record that denotes a class,
           _path_: a String,
+          _source_: a JSON Parse Record or ~empty~,
         ): either a normal completion containing an Object or a throw completion
       </h1>
       <dl class="header">
         <dt>description</dt>
         <dd>It builds an instance of a class from a parsed object by the rule an object literal converted to the class follows (<emu-xref href="#sec-object-literal-conversion"></emu-xref>), so the two ways to make an instance from named fields agree.</dd>
       </dl>
+      <p>For a declared conversion, use ordinary selection and perform the selected conversion once. During binding of its input only, associate the supplied argument with _source_ and _path_. When binding a supplied structural member or sequence element, obtain its record with JSONMemberSource on the parent record and the key or index, and extend the path as in CoerceJSONValue. A value that differs from the recorded value under SameValue, a default, or a missing association has no source.</p>
+      <p>When this binding would convert a Number with an associated record to a sized integer type, apply JSONInteger to the Number, target type, path and record in place of the ordinary numeric conversion, propagating any abrupt completion. For a union binding, after ordinary membership and before conversions to other numeric or text representations, use the same exact sized integer selection as CoerceJSONValue. All other binding checks still apply. The association does not pass to the body, subsequent reads or other calls.</p>
       <emu-alg>
         1. If _value_ is not an Object or _value_ is an Array, throw a *TypeError* exception.
         1. Let _C_ be the constructor of the class _type_ denotes; where the class is generic, the constructor of its specialization at _type_'s arguments.
-        1. If a conversion that _type_ declares is applicable to _value_ (<emu-xref href="#sec-user-defined-conversions"></emu-xref>), return ? ConvertValue(_value_, RuntimeTypeOf(_value_), _type_).
+        1. If a conversion that _type_ declares is applicable to _value_ (<emu-xref href="#sec-user-defined-conversions"></emu-xref>), then
+          1. Return ? ConvertValue(_value_, RuntimeTypeOf(_value_), _type_), applying the input binding rules of this clause.
         1. If _C_ is not filled from a literal, throw a *TypeError* exception.
         1. If _C_ is abstract, throw a *TypeError* exception.
         1. Let _fields_ be the names of the public instance fields that the classes of _C_'s chain declare.
@@ -13723,11 +13805,11 @@ let m: uint8 = do {
           1. If _fields_ does not contain _k_, throw a *TypeError* exception.
           1. If the field named _k_ is `readonly` and the class that declares it has a `constructor` method, throw a *TypeError* exception.
           1. Let _keyPath_ be the string-concatenation of _path_, the code unit 0x002E (FULL STOP), and _k_.
-          1. Append the Record { [[Key]]: _k_, [[Value]]: ? Get(_value_, _k_), [[Path]]: _keyPath_ } to _supplied_.
+          1. Append the Record { [[Key]]: _k_, [[Value]]: ? Get(_value_, _k_), [[Path]]: _keyPath_, [[Source]]: JSONMemberSource(_source_, _k_) } to _supplied_.
         1. For each element _f_ of _fields_ that is the [[Key]] of no element of _supplied_, do
           1. Let _fieldType_ be the declared type of the field named _f_, or ~empty~ where it declares none.
           1. If the field has no initializer, _fieldType_ is not ~empty~, and ? DefaultValueOf(_fieldType_) is ~none~, throw a *TypeError* exception.
-        1. NOTE: In the steps that follow, DefineField, for each field of the instance being created whose name is the [[Key]] of an element of _supplied_, takes as the field's initial value the result of ? CoerceJSONValue(that element's [[Value]], the field's declared type, that element's [[Path]]), or that element's [[Value]] where the field declares no type, in place of the result of its initializer or its type's default. A field the object does not name takes its initializer or its type's default, as one an object literal does not name takes it.
+        1. In the construction below, for each field whose name occurs in _supplied_, let DefineField use the corresponding supplied entry in place of its initializer or type default. For an untyped field use the entry's [[Value]]. For a typed field use ? CoerceJSONValue(the entry's [[Value]], the field's declared type, the entry's [[Path]], the entry's [[Source]]). Preserve field definition order and the ordinary initialization of omitted fields.
         1. If no class of _C_'s chain has a `constructor` method, return ? Construct(_C_).
         1. Let _instance_ be ? InitializeWithoutConstructors(_C_, _C_).
         1. Perform ? SetIntegrityLevel(_instance_, ~sealed~).
@@ -13738,8 +13820,8 @@ let m: uint8 = do {
       </emu-note>
     </emu-clause>
     <emu-note>
-      <p>The physical form the extension describes, writing straight into contiguous typed storage with no intermediate graph, is an implementation strategy and not observable, so an implementation that parses to the untyped JSON value and then converts it conforms.</p>
-      <p>The conversions this operation does not perform are the deferred part of the extension: the exact wide numeric types (the 64-bit integers, `decimal128`, and `bigint`) whose digits must convert without first rounding through a Number, the `complex` types, for which JSON has no syntax at all &mdash; a number carries no imaginary part, so admitting one would be a decision about what the absent part means rather than a conversion, and the enforcement of the built-in refinement judgments, which parameterized validation consults but which are themselves specified with the primitive metadata they belong to. An ~intersection~ target is deferred with them, and deliberately: coercion must produce one value, so an intersection of object types needs a rule merging its members into the single shape the walk fills, including what a key both members declare converts to, and that rule belongs with the objects work rather than with serialization. A ~function~ target throws, since no JSON value denotes a function, and the remaining kinds cannot reach a specialized type.</p>
+      <p>A staged parse can retain token ranges alongside the ordinary values. A fused parse can write directly into typed storage if it preserves syntax error precedence, the winning property definitions, exactly the same numeric results and the order of observable effects. The diagnostic path is never a source lookup key.</p>
+      <p>The conversions this operation does not perform are the deferred part of the extension: exact `decimal128` and `bigint` parsing, the `complex` types, for which JSON has no syntax at all &mdash; a number carries no imaginary part, so admitting one would be a decision about what the absent part means rather than a conversion, and the enforcement of the built-in refinement judgments, which parameterized validation consults but which are themselves specified with the primitive metadata they belong to. An ~intersection~ target is deferred with them, and deliberately: coercion must produce one value, so an intersection of object types needs a rule merging its members into the single shape the walk fills, including what a key both members declare converts to, and that rule belongs with the objects work rather than with serialization. A ~function~ target throws, since no JSON value denotes a function, and the remaining kinds cannot reach a specialized type.</p>
     </emu-note>
   </emu-clause>
 
