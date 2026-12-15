@@ -3865,6 +3865,17 @@ function unused() {
           <li>A recursive edge that retains a callable value is not a recursive invocation and does not, by itself, contribute the `never` type. Apply the recursive dependency rules to the resulting type obligations; do not claim that reading or returning a function value cannot complete because calling that function would recur.</li>
           <li>After completion, apply <emu-xref href="#sec-effectivesignaturereturn"></emu-xref> at callable conformance boundaries. Declaration identity, overload formation, ranking and declared-only viability retain their existing rules. Invariant carrier arguments, writable storage and reference-liveness obligations retain their respective relations; publication does not turn an invariant comparison into a covariant one.</li>
         </ol>
+        <p>In particular, when a function calls a captured immutable copy of a callable, apply <emu-xref href="#sec-initializer-inference-obligations"></emu-xref> to the copy. If completing the copy's initializer contract changes an input to inference of the enclosing function's result, complete that inference again before using the function as a value. This includes a use as an argument or initializer preceding the copy's declaration. A prior invocation of the function is unnecessary. Resolve mutually dependent results within the same declaration environment according to <emu-xref href="#sec-inference-fixpoint"></emu-xref>.</p>
+        <p>Determine the copied value's contract at the initializer. A later replacement of the source binding leaves the copy unchanged. Where the source may already hold a replacement, neither an inferred result of the original declaration nor a provisional contribution of its body is a result requirement on the replacement. Retain applicable written contracts and apply the usual rules for an unknown result. These steps neither evaluate the initializer nor establish that a binding is initialized or a referenced location is live.</p>
+        <emu-example>
+          <pre><code class="javascript">function scope() {
+  function pick(k: string): string { return k; }
+  const read = pick;
+  function forward(k: string) { return read(k); }
+  const callback: (k: string) =&gt; boolean = forward;
+}</code></pre>
+          <p>The initializer of <code>callback</code> is a type error before evaluation. The call through <code>read</code> contributes String to <code>forward</code>, whose published result fails the Boolean requirement. Moving the declaration of <code>read</code> below the declaration of <code>callback</code> preserves that error. With a String requirement the assignment succeeds, but calling the wrapper before <code>read</code> is initialized throws a *ReferenceError*.</p>
+        </emu-example>
         <p>Determine which signatures a callable value retains by <emu-xref href="#sec-callable-overload-contracts"></emu-xref>. In particular, a bare group with an owner contributes the owner's generic function contract, not an intersection of that contract and its attached cases. Reading that value does not bind a case's captures. Complete the participating result dependencies of the retained owner signatures before publishing a factory's callable result. The declaration group's candidates for direct calls and explicit applications remain governed by the selection rules; standalone-only groups and ordinary overload sets keep their existing contracts.</p>
         <emu-example>
           <pre><code class="javascript">function make&lt;T: type&gt;(value: T) {
