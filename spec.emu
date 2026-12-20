@@ -385,18 +385,30 @@ contributors: Sirisian
                 1. For each element _n_ of _c_.[[Members]], append _n_ to _members_.
               1. Else,
                 1. Append _c_ to _members_.
-            1. Remove from _members_ each element that is the same type (SameType) as an element occurring earlier in _members_.
-            1. <ins>Let _kept_ be a new empty List.</ins>
-            1. <ins>For each element _m_ of _members_, do</ins>
-              1. <ins>Let _subsumed_ be *false*.</ins>
-              1. <ins>For each element _n_ of _members_ other than _m_, do</ins>
-                1. <ins>If _t_.[[Kind]] is ~union~, let _wider_ be _n_ and let _narrower_ be _m_; otherwise let _wider_ be _m_ and let _narrower_ be _n_.</ins>
-                1. <ins>If IsSubtype(_narrower_, _wider_, &laquo; &raquo;) is *true*, and either IsSubtype(_wider_, _narrower_, &laquo; &raquo;) is *false* or _n_ occurs before _m_ in _members_, set _subsumed_ to *true*.</ins>
-              1. <ins>If _subsumed_ is *false*, append _m_ to _kept_.</ins>
-            1. <ins>Set _members_ to _kept_.</ins>
+            1. Let _indexed_ be *false*.
+            1. If _t_.[[Kind]] is ~intersection~, _members_ has more than one element, every element of _members_ has [[Kind]] ~object~, and some element has a non-empty [[IndexSignatures]] List, set _indexed_ to *true*.
+            1. If _indexed_ is *true*, then
+              1. Remove from _members_ each element that is structurally identical (SameTypeStructural) to an element occurring earlier in _members_.
+            1. Else,
+              1. Remove from _members_ each element that is the same type (SameType) as an element occurring earlier in _members_.
+              1. <ins>Let _kept_ be a new empty List.</ins>
+              1. <ins>For each element _m_ of _members_, do</ins>
+                1. <ins>Let _subsumed_ be *false*.</ins>
+                1. <ins>For each element _n_ of _members_ other than _m_, do</ins>
+                  1. <ins>If _t_.[[Kind]] is ~union~, let _wider_ be _n_ and let _narrower_ be _m_; otherwise let _wider_ be _m_ and let _narrower_ be _n_.</ins>
+                  1. <ins>If IsSubtype(_narrower_, _wider_, &laquo; &raquo;) is *true*, and either IsSubtype(_wider_, _narrower_, &laquo; &raquo;) is *false* or _n_ occurs before _m_ in _members_, set _subsumed_ to *true*.</ins>
+                1. <ins>If _subsumed_ is *false*, append _m_ to _kept_.</ins>
+              1. <ins>Set _members_ to _kept_.</ins>
             1. If _t_.[[Kind]] is ~intersection~ and _members_ contains an element whose [[Kind]] is ~union~ and whose [[Members]] is empty, return the Type Record { [[Kind]]: ~union~, [[Members]]: &laquo; &raquo; } (the `never` type; see <emu-xref href="#sec-never-type"></emu-xref>).
             1. If _t_.[[Kind]] is ~intersection~ and _members_ contains two elements _a_ and _b_ such that AreDisjoint(_a_, _b_) is *true*, return the Type Record { [[Kind]]: ~union~, [[Members]]: &laquo; &raquo; } (the `never` type).
-            1. If _t_.[[Kind]] is ~intersection~, _members_ has more than one element, and every element of _members_ has [[Kind]] ~object~, then
+            1. Let _separate_ be *false*.
+            1. If _indexed_ is *true*, then
+              1. For each element _arm_ of _members_, do
+                1. For each Index Signature Record _ix_ of _arm_.[[IndexSignatures]], do
+                  1. For each element _other_ of _members_ other than _arm_, do
+                    1. For each Property Record _p_ of _other_.[[Properties]], do
+                      1. If _arm_.[[Properties]] contains no element whose [[Key]] is _p_.[[Key]], IndexSignatureAcceptsKey(_ix_.[[KeyType]], _p_.[[Key]]) is *true*, and SameTypeStructural(_p_.[[Type]], _ix_.[[ValueType]]) is *false*, set _separate_ to *true*.
+            1. If _separate_ is *false*, _t_.[[Kind]] is ~intersection~, _members_ has more than one element, and every element of _members_ has [[Kind]] ~object~, then
               1. Let _properties_ be a new empty List.
               1. Let _signatures_ be a new empty List.
               1. For each element _m_ of _members_, do
@@ -463,7 +475,8 @@ contributors: Sirisian
           <p><ins>The unabsorbed form does cost something, and the cost is not in the judgments. Membership and assignability do answer identically, but a union with a subsumed arm still has that arm, and an implementation lays out and TAGS what a type says it holds. `string | (number &amp; bigint)` describes one inhabited arm and would be given a tagged two-arm representation; absorbed, it is `string`, and a slot of it holds one kind of value. The saving is in shape and inline caches rather than in what the relation answers, which is precisely where a canonical form is supposed to pay.</ins></p>
         </emu-note>
         <emu-note>
-          <p>An intersection every member of which is an ~object~ Type Record is ONE object type, and is returned as one. An intersection requires every member, so a value of it has every member's properties, and a name more than one member declares must be satisfied for each of them at once &mdash; which is what an intersection of the types they give it denotes. The merged member is built as an intersection and handed back to this operation rather than decided here, so the three answers already defined are the three it gets: two identical types deduplicate, a subtype pair subsumes to the narrower, and a disjoint pair reduces to `never`. A member REQUIRED by any one arm is required, an intersection requiring all of them, and one declared `readonly` anywhere is readonly for the same reason.</p>
+          <p>Satisfying a signature with the known properties of one object type does not discharge the signature for future keys. A named exception is local to its arm. For example, in `{ title: string } &amp; { [k: string]: uint8 }` an enumerable own `title` must satisfy both arms. An inherited or non-enumerable `title` need only satisfy the first. The ordered intersection retains this distinction when merging would give a different contract the same exception. Equal contracts permit merging.</p>
+          <p>In the remaining all-object cases, canonicalization returns one object type. An intersection requires every member, so a value of it has every member's properties, and a name more than one member declares must be satisfied for each of them at once &mdash; which is what an intersection of the types they give it denotes. The merged member is built as an intersection and handed back to this operation rather than decided here, so the three answers already defined are the three it gets: two identical types deduplicate, a subtype pair subsumes to the narrower, and a disjoint pair reduces to `never`. A member REQUIRED by any one arm is required, an intersection requiring all of them, and one declared `readonly` anywhere is readonly for the same reason.</p>
           <p>Distribution reaches the case whole-object subsumption cannot. `{ a: number }` and `{ a: 5 }` are already related, `{ a: 5 }` being a subtype, so their intersection folded to the narrower before this step existed; in `{ a: uint32 } &amp; { a: string }` neither object is a subtype of the other, so the pair stood as an intersection whose emptiness was discovered at every use of the annotation rather than stated once in the type. It also removes a disagreement between a type and its own identity: `{ a: number } &amp; { a: 5 }` interns as `{ a: 5 }`, and an operation that read the members as written could accept a value at one spelling and refuse it at the other.</p>
           <p>The step is gated on EVERY member being an ~object~ Type Record. A member of another kind has values the merge cannot describe &mdash; an array shares values with an object type, being a subtype of `Iterable`, so `[].&lt;uint8&gt; &amp; { length: uint32 }` is inhabited and is not the object type the properties alone would give &mdash; and such an intersection is left standing.</p>
           <p>An ~object~ Type Record a REQUIRED property of which is `never` has no values, since a value of it would have to hold a value of a type that has none, and is `never`. An OPTIONAL property of `never` does not empty the type: it declares a member that may never be present, which every value omitting it satisfies. The test is one level deep and on the CANONICAL property types, which is what makes it terminate without an inhabitation judgment or a fixpoint: canonicalization is bottom-up, so `{ a: { b: never } }` reduces because the inner record reduced first. A recursive type closes its cycle through a reference position &mdash; an array element, a nullable union &mdash; and neither propagates, so a cycle cannot drive a type to `never` through this step.</p>
@@ -1226,7 +1239,7 @@ eval("1");</code></pre>
           <li><ins>It is a type error if two of the members of this |IntersectionType| denote ~parameterized~ Type Records over one base and a governing meta type's `meet` hook (<emu-xref href="#table-meta-hooks"></emu-xref>) returns *null* for their portions, unless one of the members denotes `never`. A meta type that declares no `meet`, or whose `meet` returns *undefined*, decides nothing here and the intersection stands.</ins></li>
         </ul>
         <emu-note>
-          <p>The second rule reaches THROUGH a member, and is the same rule as the first rather than an addition to it. Canonicalization distributes an all-~object~ intersection and gives a shared member the intersection of the types its arms declare (<emu-xref href="#sec-canonicalizetype"></emu-xref>), so a disjoint pair there empties the object exactly as a disjoint pair of arms empties the intersection. Without it the case would be reported nowhere useful: <emu-xref href="#sec-aredisjoint"></emu-xref> is silent about two ~object~ types, so the whole-arm rule answers *false* and the emptiness reaches the program as a refusal at every use of the annotation.</p>
+          <p>The second rule reaches THROUGH a member, and is the same rule as the first rather than an addition to it. When canonicalization distributes an all-~object~ intersection, it gives a shared member the intersection of the types its arms declare (<emu-xref href="#sec-canonicalizetype"></emu-xref>), so a disjoint pair there empties the object exactly as a disjoint pair of arms empties the intersection. Without it the case would be reported nowhere useful: <emu-xref href="#sec-aredisjoint"></emu-xref> is silent about two ~object~ types, so the whole-arm rule answers *false* and the emptiness reaches the program as a refusal at every use of the annotation.</p>
           <p>The exemptions are the first rule's, for the first rule's reasons. A member written `never` states the emptiness deliberately, so `{ a: never } &amp; { a: never }` is the annihilation identity of <emu-xref href="#sec-never-type"></emu-xref> at a property rather than a mistake. An OPTIONAL declaration on either side is exempt because it does not empty anything: a value omitting the property satisfies both arms, so `{ a?: uint32 } &amp; { a: string }` is inhabited by every value with a `string` `a` and by none with a `uint32` one, which is a narrowing rather than a contradiction.</p>
           <p>The message names the property as well as the two types, since a reader given only the types has to find which of the arms' members they came from, and an intersection of wide object types may declare many.</p>
           <p>The third rule decides what <emu-xref href="#sec-aredisjoint"></emu-xref> declines. No value is an instance of two classes neither of which extends the other: this language has single inheritance, and <emu-xref href="#sec-runtimetypeof"></emu-xref> gives a value the ~nominal~ Type Record of ONE class. `Symbol.hasInstance` may be overridden so that `instanceof` answers otherwise, which does not bear on this: the override does not reach `Reflect.typeOf` or the `is` operator, which are what the type system reads.</p>
@@ -1533,7 +1546,9 @@ eval("1");</code></pre>
 
       <emu-clause id="sec-object-types">
         <h1>Object Types</h1>
-      <p>A computed member read whose key is a statically established finite set retains the read contract of each selected key. For each key, a named property takes precedence; only a key not declared by name uses an applicable index signature. Join the established read types, preserving optionality and any missing outcome established by the ordinary exact-key rule. If an alternative remains unknown, the read remains unknown. This does not establish that an index-signature key exists. General non-finite computed reads retain the dynamic treatment below. Neither key expressions nor getters are evaluated by this judgment.</p>
+      <p>A computed member read whose key is a statically established finite set retains the read contract of each selected key. For each key, use its named property when present. Otherwise use the conjunction of the value types of all applicable index signatures, if any. For a key governed by index signatures, include the Type Record for *undefined* in its read type unless presence is independently established. Apply this rule also to a property selected by a destructuring pattern. Join the resulting read types, preserving named optionality. If an alternative remains unknown, the read remains unknown. The additional missing outcome changes neither the type of a supplied value nor the backing type required at a live location. General non-finite computed reads retain the dynamic treatment below. Neither key expressions nor getters are evaluated by this judgment.</p>
+      <p>A directly annotated non-reference lexical binding initialized by a fresh ordinary object literal at an object or interface contract can establish presence independently. For a residual key, require a known effective own data definition (including a method) under <emu-xref href="#sec-object-callable-contributions"></emu-xref> and acquisition of typed backing under <emu-xref href="#sec-typed-storage"></emu-xref>. A spread requires evidence that the source supplies the key as an enumerable own property. A structural requirement alone is insufficient. Use this evidence only for reads from that binding at that key. For a `let` binding also require an unassigned, unexposed lexical binding, a read in the same activation outside deferred bodies, and no possible intervening replacement. The binding's own admission precedes its initialization.</p>
+      <p>An independently established explicit Composite construction from a direct data literal can also establish presence of its supplied keys. Use the same source and callee evidence as for Composite singleton membership under <emu-xref href="#sec-compositemembership"></emu-xref>, including through a directly initialized unannotated non-reference `const`. A different value of the same type, an uncertain final definition, the result type of a grouping callback, or an ordinary Set that might invoke a setter supplies no such evidence. A reference still requires independent verification of presence, backing and liveness.</p>
       <p>Every closed declared property default, including one in an interface, is evaluated and converted to its declared property type at type formation, under the same rules as a tuple default. Failure is a type error even for an unused type. A dependent default is checked after specialization supplies its dependencies. The `readonly` modifier is admitted only on named properties; `readonly` before an |IndexSignature| is a Syntax Error. An ordinary property whose name is `readonly` is unaffected.</p>
         <p>At a fresh object literal, a property not declared by name must satisfy every index signature admitting its established key. Its one produced value has one representation; contextualize at the conjunction of those value types, rather than converting independently for each signature. It is a type error if no such value can be produced. Named properties retain precedence. Compatible overlaps and an empty object remain valid, and an unknown contribution retains runtime checking. Apply the same obligation to established shorthand, method and final spread contributions under the existing property-replacement rules.</p>
         <p>An object type describes a value by its members. It is the inline form of an interface.</p>
@@ -1606,6 +1621,7 @@ eval("1");</code></pre>
           <p>The guarantee is weaker than a field's, and the difference is where each belongs. A class's `readonly` is a property of the OBJECT: the declaring class says so, the instance carries it, and a write is refused however the instance was reached. An object type's `readonly` is a property of the REFERENCE, since one object may be viewed through both a `readonly` and a writable type and the two views are the same object. The refusal is therefore what the type of the base expression supports, and a write through a base of type `any` is not refused.</p>
         </emu-note>
         <p>Form a declared member default at the member's resolved type as for a tuple position (<emu-xref href="#sec-array-and-tuple-types"></emu-xref>). A fresh literal, a typed composite creation and a typed JSON parse that fill an omitted member use the same converted default. The default has no source token in the parsed document. A supplied member retains its own value and conversion obligations.</p>
+        <p>Determine the applicable index signatures of an established property key using <emu-xref href="#sec-indexsignatureacceptskey"></emu-xref>. Use the same judgment for a property established statically and for a property encountered dynamically, including during construction. A known numeric operand contributes its ordinary property key. For example, `-0` contributes *"0"* while *"-0"* contributes *"-0"*. This judgment never evaluates a computed key expression. For an ordinary Object, future definitions after structural admission are governed by <emu-xref href="#sec-typed-storage"></emu-xref>.</p>
         <p>An |IndexSignature| constrains the properties an object type does not declare by name: `{ [key: string]: uint32 }` is the type whose remaining string-keyed properties, beyond those declared, are `uint32`. It is a type error if a |TypeMember|'s |Initializer| appears without `?`, since a default belongs to an optional member, the design's `c?: uint8 = 0`. A member default's value copies, under the rule and for the reason <emu-xref href="#sec-array-and-tuple-types"></emu-xref> gives a tuple element's, so `c?: any = []` is a type error: an array the type shared would be one array in every value built at it. <ins>The |Initializer| must be compile-time evaluable (<emu-xref href="#sec-compile-time-evaluability"></emu-xref>) and it is a type error otherwise, for the reason <emu-xref href="#sec-array-and-tuple-types"></emu-xref> gives of a tuple element's: an object type is interned, so a member's default is one value shared by every use of the type rather than a computation performed per construction. A language that evaluates a default at each construction may admit any expression there; this one evaluates it once, which is what makes “the default is part of the contents that intern” a coherent statement and what lets a typed composite creation write it before freezing.</ins> A default is a construction feature: it is written where a value of the type is being built, an object literal taking the type, a typed parse (<emu-xref href="#sec-coercejsonvalue"></emu-xref>), and a typed composite creation (<emu-xref href="#sec-composite-typeobject-call"></emu-xref>), and never by a check of a value that already exists. A check reads; an object lacking an optional member satisfies the type with the member absent, whether or not the member declares a default, and no check writes the default onto its subject. <ins>The line between the two is the one <emu-xref href="#sec-literal-freshness"></emu-xref> already draws. An object literal written AT the position is fresh and is being built there, so the type supplies what the literal omits; a value that reached the position through a binding is not fresh and is only read, so nothing is written onto it. `let v: S = { id: 1 }` fills a declared default and `let o = { id: 1 }; let v: S = o;` does not, which is the same distinction freshness already makes about excess members and about literal types, rather than a second rule to learn. A default is therefore never written onto an object a program can already observe: the only object it reaches is one coming into existence at the type.</ins> It is a type error if the key type of an |IndexSignature| is not `string`, `symbol`, `uint32`, or a union of these. A key domain dependent on an unbound parameter retains this well-formedness obligation. Recheck the resolved domain when substitution closes it, including through nested aliases and interface applications, before publishing the resulting type. An open parameter is not evidence that a closed invalid domain is admissible. <ins>A member the |ObjectType| declares by name is NOT constrained by a signature whose key type admits its key: the signature governs the remaining properties, as the first sentence of this paragraph says, and the declared member governs its own.</ins> Each signature contributes an Index Signature Record to the [[IndexSignatures]] field of the ~object~ Type Record the type constructs (<emu-xref href="#sec-object-types-semantics"></emu-xref>).</p>
         <emu-note>
           <p><ins>An earlier draft of this clause required a declared member to be assignable to the signature's value type, the rule TypeScript applies, in the same sentence that gave the signature the properties "beyond those declared". The two cannot both hold, and the second is the one this specification keeps, for a reason stronger than which sentence came first: IsOfType (<emu-xref href="#sec-isoftype"></emu-xref>) decides membership by walking the members, checking a declared member against its own type and every other key against the signature, so `{ name: *"n"*, x: 1 }` IS of `{ name: `string`, [k: `string`]: `number` }`. A rule refusing that annotation would leave a type no program can write whose membership predicate nonetheless accepts values, and <emu-xref href="#sec-interfaces-semantics"></emu-xref> points at IsOfType for exactly this question. The two would also disagree about a fresh literal, which <emu-xref href="#sec-object-types"></emu-xref> fills member by member by the same division.</ins></p>
@@ -4349,7 +4365,7 @@ new C().m()();</code></pre>
                 1. If _shape_.[[Properties]] contains a record with [[Key]] _k_, continue.
                 1. Let _types_ be a new empty List.
                 1. For each element _ix_ of _shape_.[[IndexSignatures]], do
-                  1. If ? IsOfType(_k_, _ix_.[[KeyType]]) is *true*, append _ix_.[[ValueType]] to _types_.
+                  1. If IndexSignatureAcceptsKey(_ix_.[[KeyType]], _k_) is *true*, append _ix_.[[ValueType]] to _types_.
                 1. If _types_ is empty, continue.
                 1. Let _desc_ be ? _value_.[[GetOwnProperty]](_k_).
                 1. If _desc_ is *undefined* or _desc_.[[Enumerable]] is *false*, continue.
@@ -4908,7 +4924,7 @@ new C().m()();</code></pre>
                 1. If _t_.[[Properties]] contains a record with [[Key]] _key_, continue.
                 1. Let _matches_ be a new empty List.
                 1. For each element _index_ of _t_.[[IndexSignatures]], do
-                  1. If ? IsOfType(_key_, _index_.[[KeyType]]) is *true*, append _index_.[[ValueType]] to _matches_.
+                  1. If IndexSignatureAcceptsKey(_index_.[[KeyType]], _key_) is *true*, append _index_.[[ValueType]] to _matches_.
                 1. If _matches_ is empty, continue.
                 1. Let _desc_ be ? _value_.[[GetOwnProperty]](_key_).
                 1. If _desc_ is *undefined* or _desc_.[[Enumerable]] is *false*, continue.
@@ -5288,6 +5304,16 @@ const n: uint32 = g();
       <p>Successful membership may still require generic-callable specialization in an admitted property (<emu-xref href="#sec-crossing-with-a-generic-function"></emu-xref>). Retain the value already read and its admitted contract, including its selected union member, with the property's identity and key. After membership succeeds, complete required specialization in admission order and use ordinary Set with the original Object as receiver only when the value changes. Propagate an abrupt specialization or write; if Set returns *false*, throw a *TypeError* exception as for in-place object conversion. Do not reread the property, copy its container or replace an accessor with a data property merely to retain the specialization. An unchanged value needs no write. Readonly view permissions do not grant permission to change readonly backing storage.</p>
       <p>Where several admitted paths reach the same Object and property key, their contracts apply together: use their canonical intersection for materialization and for a newly acquired backing contract. Preserve the order of retained observations. Equal consecutive observations of that location share one required materialization and write, even when other locations intervene; a different observed value at that location makes a later observation distinct again. A later path does not override an earlier contract, and an existing backing contract is not replaced. This rule does not combine alternative union members into an overload group. It also does not remove a specialization required by a combined callable contract.</p>
       <p>Publish the new property contracts acquired by this admission after its required specializations and writes succeed. A failure does not replace the receiving binding and publishes none of those new contracts, but earlier completed ordinary writes, setter effects and independent nested boundaries are not rolled back. Retaining admission values is not a snapshot that prevents user code from changing the Object. Independent membership and reference-viability judgments still neither specialize nor write. Elision must establish required materialization as well as membership and storage acquisition; a broad or generic backing contract alone does not establish it.</p>
+      <p>For each ordinary Object reached by a retained structural admission, also retain each Index Signature Record with the set of keys named by that particular structural form, even if no key currently matches. Before publishing any of this admission's contracts, verify from ordinary internal state that each currently covered own enumerable property has retained evidence for each applicable value contract and that each indexed accessor observed for admission still has its observed descriptor. If verification fails, throw a *TypeError* exception. Do not repeat an observation or invoke a trap. Publish these obligations with the property contracts. Preserve obligations from earlier admissions. A pure membership test, an inferred plain-object view, a viability probe, or a discarded alternative acquires none.</p>
+      <p>For an ordinary Object _O_ and a property key _P_, an acquired signature applies if its own named set excludes _P_ and IndexSignatureAcceptsKey applied to its [[KeyType]] and _P_ returns *true*. Use the canonical intersection of all applicable value types as the creation contract. No applicable signature means no additional check. The obligation establishes neither presence nor a reference location. It does not change an existing property backing contract.</p>
+      <p>Apply the following rules at OrdinaryDefineOwnProperty on the actual destination _O_, when the definition would create an enumerable own property or make a non-enumerable own property enumerable and a creation contract applies. This includes ordinary definitions reached by reflection or forwarding. An inherited setter or Proxy trap that consumes a write without defining a property makes no such transition. These rules do not change exotic internal methods or the element and length rules of Arrays.</p>
+      <ol>
+        <li>First preserve an ordinary refusal for a non-extensible Object or incompatible descriptor. Throw a *TypeError* exception if the resulting property would be an accessor. Do not invoke a getter to test a proposed accessor.</li>
+        <li>Retain the current own descriptor, existing backing and creation contract. Preserve the existing backing if any. Otherwise use an explicitly supplied property type if present, or the creation contract. Apply the restrictions on explicitly typed definitions. Throw a *TypeError* exception if the chosen backing type is not a subtype of the creation contract.</li>
+        <li>Use the supplied value, or the explicit type's default when requested by a typed descriptor. Otherwise an omitted value retains existing data or supplies *undefined* on creation. Apply RequireType once at the chosen backing type, respecting existing admission evidence for this store. Use the resulting value in the definition.</li>
+        <li>After any effects, throw a *TypeError* exception if the observed descriptor, backing or creation contract changed. Recheck ordinary compatibility and all applicable storage guards. At publication also check any creation contract acquired during conversion of an independently typed definition. Incompatible backing throws a *TypeError* exception. Preserve completed nested effects.</li>
+        <li>Only on successful definition establish the chosen backing. A failed definition installs no new backing at this location. Hiding the property does not release its backing. Subsequent stores, deletion and borrowing follow the ordinary typed property rules, including the independent liveness check for a reference.</li>
+      </ol>
       <p>Apply the retained-admission, specialization, ordinary Set, overlapping-location and delayed-publication rules above also to elements admitted against an ~array~ Type Record. Retain each observed element and its selected union contract, together with the admitted extent, including for an empty Array. Carry this evidence through nested boundaries and retain only the evidence of selected alternatives. Acquire homogeneous element storage rather than a separate property contract for each occupied index. Preserve existing array or tuple backing contracts; a receiving view does not replace them. An unchanged element requires no write. These rules do not grant a reference new permissions or establish its liveness after intervening effects.</p>
       <p>When an Array acquires owned homogeneous element storage, apply the value-copy requirements of <emu-xref href="#sec-value-type-copying"></emu-xref> to its retained elements. Perform required replacements by ordinary Set, without rereading elements or replacing accessors with data properties. Passing an already typed array through another compatible view does not by itself store its elements again. Publish newly acquired element storage only after this admission's required writes succeed; earlier ordinary effects and independently completed nested boundaries survive a later failure. Preserve a backing contract established by such an independent boundary during a setter. This in-place admission is distinct from elementwise conversion that constructs a new Array.</p>
       <p>When a boundary acquires owned sequence storage on an Array, every missing own indexed position below the admitted length must be initialized from its retained admitted value. This requirement applies to homogeneous-array and tuple admission, including nested and selected structural paths. A missing own property is distinct from a present value of *undefined*. Its ordinary Get may produce *undefined* or an inherited value; that value must satisfy membership before initialization. A supplied hole does not request DefaultValueOf or an omitted trailing tuple default. Preserve the Array's identity and custom prototype. Independent membership and viability queries do not initialize positions. An elementwise conversion that requires a new Array retains its separate copying rules.</p>
@@ -6945,6 +6971,39 @@ String(y); // "44"</code></pre>
 
       <p>An <dfn id="index-signature-record">Index Signature Record</dfn> has a [[KeyType]] and a [[ValueType]], each a Type Record. An |IndexSignature| contributes one such record. Construction via <emu-xref href="#sec-reflect-maketype"></emu-xref> can also supply these records. Each applies to the remaining own enumerable String and Symbol keys in its domain after named keys have been excluded (<emu-xref href="#sec-object-types"></emu-xref>).</p>
 
+      <emu-clause id="sec-indexsignatureacceptskey" type="abstract operation">
+        <h1>
+          IndexSignatureAcceptsKey (
+            _domain_: a Type Record,
+            _key_: a String or a Symbol,
+          ): a Boolean
+        </h1>
+        <dl class="header">
+          <dt>description</dt>
+          <dd>It determines whether the property key _key_ lies in the resolved index signature domain _domain_. The caller has already obtained the property key.</dd>
+        </dl>
+        <emu-alg>
+          1. If _domain_.[[Kind]] is ~parameterized~, return IndexSignatureAcceptsKey(_domain_.[[Base]], _key_).
+          1. If _domain_.[[Kind]] is ~union~, then
+            1. For each element _member_ of _domain_.[[Members]], do
+              1. If IndexSignatureAcceptsKey(_member_, _key_) is *true*, return *true*.
+            1. Return *false*.
+          1. If _domain_ is the Type Record for `symbol`, return the result of testing if _key_ is a Symbol.
+          1. If _key_ is a Symbol, return *false*.
+          1. If _domain_ is the Type Record for `string`, return *true*.
+          1. Assert: _domain_ is the Type Record for `uint32`.
+          1. If _key_ is *"0"*, return *true*.
+          1. If the length of _key_ is 0 or greater than 10, return *false*.
+          1. If any code unit of _key_ is outside the inclusive range 0x0030 to 0x0039, return *false*.
+          1. If the first code unit of _key_ is 0x0030, return *false*.
+          1. If the length of _key_ is 10 and _key_ follows *"4294967295"* in lexicographic code unit order, return *false*.
+          1. Return *true*.
+        </emu-alg>
+        <emu-note>
+          <p>The upper endpoint is in this domain even though it is excluded from Array indices. This test leaves Array length, membership of String values in numeric types, and Symbol identity unchanged. It performs no coercion and invokes no user code.</p>
+        </emu-note>
+      </emu-clause>
+
       <emu-clause id="sec-sameobjecttype" type="abstract operation">
         <h1>
           SameObjectType (
@@ -7010,16 +7069,15 @@ String(y); // "44"</code></pre>
               1. If SameTypeWithAssumptions(_p_.[[Type]], _q_.[[Type]], _assumptions_) is *false*, return *false*.
           1. <ins>For each element _y_ of _t_.[[IndexSignatures]], do</ins>
             1. <ins>Let _x_ be an element of _s_.[[IndexSignatures]] such that SameType(_x_.[[KeyType]], _y_.[[KeyType]]) is *true* and IsSubtype(_x_.[[ValueType]], _y_.[[ValueType]], _assumptions_) is *true*, or ~empty~ if there is none.</ins>
-            1. <ins>If _x_ is not ~empty~, continue.</ins>
-            1. <ins>If _s_.[[IndexSignatures]] is not empty, return *false*.</ins>
+            1. <ins>If _x_ is ~empty~ and _s_.[[IndexSignatures]] is not empty, return *false*.</ins>
             1. <ins>For each element _p_ of _s_.[[Properties]], do</ins>
-              1. <ins>If _y_ accepts _p_.[[Key]] and _t_.[[Properties]] contains no element whose [[Key]] is _p_.[[Key]], then</ins>
+              1. <ins>If IndexSignatureAcceptsKey(_y_.[[KeyType]], _p_.[[Key]]) is *true* and _t_.[[Properties]] contains no element whose [[Key]] is _p_.[[Key]], then</ins>
                 1. <ins>If IsSubtype(_p_.[[Type]], _y_.[[ValueType]], _assumptions_) is *false*, return *false*.</ins>
           1. Return *true*.
         </emu-alg>
         <emu-note>
           <p>An object type is subtyped in width, so a type with more members is a subtype of one with fewer: an object that has everything `{ x: float32 }` requires is usable where that type is required, whatever else it has.</p>
-          <p><ins>An index signature is covered by one of _s_'s own, or - where _s_ declares none - by _s_'s properties. <emu-xref href="#sec-object-types"></emu-xref> gives the meaning the second case follows: `{ [key: string]: uint32 }` is the type whose remaining string-keyed properties, beyond those declared, are `uint32`, so a type whose every such property fits is one of its values. This is what a boundary already does with a VALUE (<emu-xref href="#sec-the-boundary-check"></emu-xref>) and what an object literal is already checked against (<emu-xref href="#fresh"></emu-xref>); stating it here is what lets a value that has a type reach such a position, and not only one written in place.</ins></p>
+          <p><ins>A matching source signature covers only its residual keys. Each source property named outside the target's named set must independently satisfy every applicable target signature. For example, `{ "0": string, [i: uint32]: uint8 }` does not satisfy `{ [i: uint32]: uint8 }`. A source without signatures supplies only its known properties for this judgment.</ins></p>
           <p><ins>The value type is covariant in both cases, which is not the rule a writable named member follows. A signature does not name a slot a program can be relied on to write through: a property it admits is admitted by its key, not declared, so the layout argument below does not reach it. The two cases agree deliberately - a source that declares a signature and one that does not should not be judged differently.</ins></p>
           <p><ins>A property _t_ declares by name is judged by the property loop above and is skipped here, so a named member whose type differs from the signature's is _t_'s own business.</ins></p>
           <p>It is subtyped in depth only through a `readonly` member. A `readonly` member is covariant, since a value read from it and never written through it need only be of the required type. A writable member is invariant, because covariance there is unsound: were `{ x: Meter }` a subtype of `{ x: float32 }`, a bare `float32` could be written through the supertype view into a slot the program believes holds a `Meter`. This is the same rule the ~reference~ and ~array~ kinds already follow in <emu-xref href="#sec-issubtype"></emu-xref>, and it is the point at which this proposal parts company with an erasable type system, which can afford covariance there because nothing depends on the claim. Here the layout does.</p>
@@ -12333,8 +12391,10 @@ const value: V = new W();</code></pre>
               1. If _p_ is not ~empty~, then
                 1. Set _memberType_ to _p_.[[Type]].
               1. Else,
-                1. Let _sig_ be the first Index Signature Record of _S_.[[IndexSignatures]] that accepts _key_, or ~empty~ if there is none.
-                1. If _sig_ is not ~empty~, set _memberType_ to _sig_.[[ValueType]].
+                1. Let _constraints_ be a new empty List.
+                1. For each element _sig_ of _S_.[[IndexSignatures]], do
+                  1. If IndexSignatureAcceptsKey(_sig_.[[KeyType]], _key_) is *true*, append _sig_.[[ValueType]] to _constraints_.
+                1. If _constraints_ is not empty, set _memberType_ to the conjunction of its elements as in <emu-xref href="#sec-object-types"></emu-xref>.
               1. If _memberType_ is ~empty~, throw a *TypeError* exception.
               1. Let _v_ be ? Get(_source_, _key_).
               1. Let _converted_ be ? the conversion of _v_ to _memberType_, as at a typed argument (<emu-xref href="#sec-conversions"></emu-xref>).
@@ -14199,15 +14259,15 @@ let m: uint8 = do {
           1. Let _result_ be OrdinaryObjectCreate(%Object.prototype%).
           1. Let _keys_ be ? _value_.[[OwnPropertyKeys]]().
           1. For each element _k_ of _keys_ such that _k_ is a String and no Property Type Record of _type_.[[Properties]] has key _k_, do
-            1. Let _accepted_ be *false*.
-            1. For each index signature _s_ of _type_, do
-              1. If _accepted_ is *false* and _s_ accepts _k_, then
-                1. Let _kv_ be ? Get(_value_, _k_).
-                1. Let _keyPath_ be the string-concatenation of _path_, the code unit 0x002E (FULL STOP), and _k_.
-                1. Let _converted_ be ? CoerceJSONValue(_kv_, _s_'s value type, _keyPath_, JSONMemberSource(_source_, _k_)).
-                1. Perform ! CreateDataPropertyOrThrow(_result_, _k_, _converted_).
-                1. Set _accepted_ to *true*.
-            1. If _accepted_ is *false*, throw a *TypeError* exception.
+            1. Let _constraints_ be a new empty List.
+            1. For each element _s_ of _type_.[[IndexSignatures]], do
+              1. If IndexSignatureAcceptsKey(_s_.[[KeyType]], _k_) is *true*, append _s_.[[ValueType]] to _constraints_.
+            1. If _constraints_ is empty, throw a *TypeError* exception.
+            1. Let _target_ be the conjunction of the elements of _constraints_ as in <emu-xref href="#sec-object-types"></emu-xref>.
+            1. Let _kv_ be ? Get(_value_, _k_).
+            1. Let _keyPath_ be the string-concatenation of _path_, the code unit 0x002E (FULL STOP), and _k_.
+            1. Let _converted_ be ? CoerceJSONValue(_kv_, _target_, _keyPath_, JSONMemberSource(_source_, _k_)).
+            1. Perform ! CreateDataPropertyOrThrow(_result_, _k_, _converted_).
           1. For each Property Type Record _p_ of _type_.[[Properties]], do
             1. Let _present_ be ? HasProperty(_value_, _p_'s key).
             1. If _present_ is *true*, then
@@ -14219,6 +14279,8 @@ let m: uint8 = do {
               1. If _p_'s [[Initial]] is not ~none~, perform ! CreateDataPropertyOrThrow(_result_, _p_'s key, _p_'s [[Initial]]).
             1. Else,
               1. Throw a *TypeError* exception.
+          1. Establish backing for the data properties created on _result_ above. Use the Type Record used to coerce each value, or the declared member type for a default.
+          1. Retain the index signatures of _type_ and its named exceptions on _result_ as in <emu-xref href="#sec-typed-storage"></emu-xref>, even if _result_ has no own properties. Use the construction evidence without repeating any Get, conversion or validation.
           1. Return _result_.
         1. If _type_.[[Kind]] is ~parameterized~, then
           1. Let _base_ be ? CoerceJSONValue(_value_, _type_.[[Base]], _path_, _source_).
