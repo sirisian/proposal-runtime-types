@@ -1928,6 +1928,10 @@ eval("1");</code></pre>
                     1. Let _default_ be the argument obtained by evaluating the primary parameter's |TypeParameterDefault| in the primary declaration's context with its preceding parameters bound as in _bindings_, applying the parameter's ordinary domain conversion. Propagate any abrupt completion.
                     1. If _default_ and _bindings_[_k_].[[Value]] differ by SameType for type arguments or SameValue for value arguments, return ~no-match~.
                     1. Continue to the next iteration.
+                  1. If the primary parameter at _k_ is a value parameter and the sole element of _run_ is a fixed numeric literal, then
+                    1. Let _fixed_ be ? the literal Type Record obtained by admitting that literal as a supplied argument to this parameter under <emu-xref href="#sec-bindtypearguments"></emu-xref>, using the primary's preceding bindings in _bindings_.
+                    1. If SameType(_fixed_, _bindings_[_k_].[[Value]]) is *false*, return ~no-match~.
+                    1. Continue to the next iteration.
                   1. Let _r_ be ? MatchSpecializationPattern(the sole element of _run_, _bindings_[_k_].[[Value]], _env_, _deferred_, ~specialization~).
                   1. If _r_ is ~no-match~, return ~no-match~.
               1. For each Parse Node _d_ of _deferred_, do
@@ -1940,6 +1944,7 @@ eval("1");</code></pre>
               1. Return _env_.
             </emu-alg>
             <emu-note>
+              <p>With `class Packet&lt;N: uint8&gt; {}` and `class Packet&lt;7&gt; {}`, the selector and the argument of `Packet.&lt;7&gt;` both use the literal 7 in the `uint8` domain. A literal in a type parameter position still denotes a type.</p>
               <p>The entries are arguments of the primary as an application's are, so a variadic parameter of the primary takes a RUN of entries: with `class Tup&lt;...Ts: [].&lt;type&gt;&gt;`, the list `&lt;uint8, ...const Rest&gt;` matches every application whose first type is `uint8` and binds `Rest` to the tuple of the others. The list is positional only, so no run is opened by a name. An omitted trailing entry stands for the primary's default at that position, not for a wildcard, so with `class FixedBuffer&lt;T: type = uint8, N: uint32 = 16&gt;` the list `&lt;uint8&gt;` matches only an extent of 16. Structural positions are matched first and computations over captures are checked afterwards, which is why a computation may read a capture bound at a later position. A computation that throws, or that exhausts the evaluation budget, is an error, not a failed match.</p>
             </emu-note>
           </emu-clause>
