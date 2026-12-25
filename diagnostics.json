@@ -63,9 +63,10 @@
       ],
       "errorClass": "StaticTypeError",
       "specification": [
-        "sec-generic-where"
+        "sec-generic-where",
+        "sec-constant-arguments"
       ],
-      "explanation": "The application fails a declared constraint.",
+      "explanation": "The application or the call fails a declared constraint.",
       "arguments": {
         "type": "array",
         "items": {
