@@ -13843,11 +13843,11 @@ let m: uint8 = do {
       <h1>Threads and the Agent Cluster</h1>
       <p>A <dfn>thread</dfn> is an agent. The threads of one program are the agents of one agent cluster, and what distinguishes that cluster from the one an ECMAScript program has today is that its agents share a heap rather than only a block of memory: one realm, one global object, one already-executed module graph, one intern table, one Composite Registry (<emu-xref href="#sec-types-across-agents"></emu-xref>). Nothing is copied between them, so no rule of this specification describes a value crossing from one to another. There is nowhere to cross to.</p>
 
-      <p>Each thread holds what an agent already holds, per-thread: an execution context stack, the microtask queue its jobs are drained from, and its Agent Record fields, of which [[CanBlock]] is the one this extension consults (<emu-xref href="#sec-threading-synchronization"></emu-xref>). Each thread drains its own queue, and a job of one thread's queue never runs on another. The main thread is the agent that evaluated the program; it is a thread like the others in everything this clause says, and hosts commonly give it [[CanBlock]] *false*.</p>
+      <p>Each thread holds what an agent already holds, per-thread: an execution context stack, the microtask queue its jobs are drained from, and its Agent Record fields, of which [[CanBlock]] is the one this extension consults (<emu-xref href="#sec-threading-synchronization"></emu-xref>). Each thread drains its own queue. A promise reaction runs only on its attaching agent. The publication of an already determined result can be rescheduled as specified in <emu-xref href="#sec-threading-scheduling"></emu-xref>. The main thread is the agent that evaluated the program; it is a thread like the others in everything this clause says, and hosts commonly give it [[CanBlock]] *false*.</p>
 
-      <p>A thread runs to completion and then ends. CreateThread (<emu-xref href="#sec-createthread"></emu-xref>) gives the steps; the shape is that the function is called, a thenable result is adopted, the thread's own microtask queue is drained, the settlement is posted, and the agent is removed from the cluster. The drain comes before the post, so everything the thread did, its trailing microtasks included, happens-before the thread that awaits the result observes it.</p>
+      <p>For a spawned thread, <emu-xref href="#sec-createthread"></emu-xref> records the normal or throw completion of the call after adopting its result. The thread drains its microtask queue before posting that completion. Every operation performed by the thread through the end of the drain happens-before observation of its handle's settlement.</p>
 
-      <p>Whether a thread may receive host-defined work &mdash; a timer, an I/O completion, a host job of any kind &mdash; and what becomes of such work still pending when the thread's function has settled, is host-defined. A host that keeps a thread alive to run it does not thereby change what the thread's handle means: the handle settles when the function does, which is the rule the thread's caller was given.</p>
+      <p>Whether a host schedules work such as a timer or an I/O completion for a worker is host-defined. Pending host work does not delay the drain or reopen a closed microtask queue.</p>
 
       <emu-note>
         <p>A thread costs a native stack and the per-thread allocator state an agent needs, and not another evaluation of the program: the module graph is already executed and is shared, so nothing about starting a thread re-runs it. That is what makes a thread per request or per connection a reasonable structure rather than one to be pooled around, and it is the concrete difference from an agent that does not share a heap, which must be given its own copy of everything before it can run a line.</p>
@@ -13862,7 +13862,9 @@ let m: uint8 = do {
 
       <p>Settling a promise from another thread therefore posts to the reaction's home queue. The post carries a happens-before edge: every operation the settling thread performed before the settle happens-before every step of the reaction. This is the ordinary release-acquire pairing the memory model already gives a synchronizing operation (<emu-xref href="#sec-threading-memory-model"></emu-xref>), and it is what makes a value written before `resolve` visible to the code that awaits it.</p>
 
-      <p>The handle returned by `callThread` is not an exception to this rule. It settles on the thread that created it, which is the thread that called `callThread`, because that is where its reactions were attached &mdash; the same reason every other promise behaves the way it does.</p>
+      <p>Enqueuing a job for a spawned thread and closing its microtask queue are ordered with respect to one another. If the enqueue precedes closure, include that job in the queue. If closure precedes the enqueue, discard that job. A reaction whose agent has exited is never redirected to another agent. Settlement of the source promise and delivery to other observers are unaffected.</p>
+
+      <p>The job that settles a `callThread` handle normally runs on the spawning agent. If that agent's queue is already closed, enqueue this publication on the main agent of the cluster. If cancellation abandons the spawning agent's queue before an enqueued publication runs, transfer that publication to the main agent exactly once. Apply the same publication procedure to the settlement of a selected typed atomic wait (<emu-xref href="#sec-atomics-typed-wait"></emu-xref>), using the requesting agent in place of the spawning agent. Only these intrinsic publications can be transferred. The reactions to each promise still run on their respective attaching agents.</p>
 
       <emu-note>
         <p>The alternative rule &mdash; run a reaction on whichever thread settled the promise, saving the post &mdash; does not survive `await`. An `await` resumption IS a promise reaction, so under that rule the continuation of an async function runs wherever the awaited promise happened to settle. `await lock.asyncHold()` would resume the waiter on the thread that released the lock, stacking every waiter's critical section onto the releasing thread; a main-thread function awaiting anything another thread can settle would silently continue off the main thread, which is fatal to a thread-affine host API and invisible at the `await` that caused it; a `ThreadLocal` read would not survive an `await`; and placement would become a race, since a handler attached before a settle would run on one thread and the same handler attached after it on another.</p>
@@ -13949,25 +13951,43 @@ let m: uint8 = do {
           1. If _signal_ is not *undefined* and _signal_ is aborted, then
             1. Perform ! Call(_capability_.[[Reject]], *undefined*, &laquo; the abort reason of _signal_ &raquo;).
             1. Return _capability_.[[Promise]].
-          1. Let _thread_ be a new agent of the surrounding agent's agent cluster, sharing its heap and its realm. The [[CanBlock]] field of _thread_ is host-defined.
-          1. Let _finish_ be a new Abstract Closure with parameters (_completion_) that captures _capability_, _thread_, and the surrounding agent and performs the following steps when called:
-            1. If _completion_ is a normal completion, perform ! Call(_capability_.[[Resolve]], *undefined*, &laquo; _completion_.[[Value]] &raquo;).
-            1. Else, perform ! Call(_capability_.[[Reject]], *undefined*, &laquo; _completion_.[[Value]] &raquo;).
-            1. Remove _thread_ from the agent cluster.
-          1. Enqueue on the microtask queue of _thread_ a job that performs the following steps:
-            1. Let _result_ be Completion(Call(_func_, *undefined*, _args_)).
-            1. If _result_ is a normal completion and _result_.[[Value]] is an Object with a callable *"then"* property, then
-              1. Let _inner_ be ! PromiseResolve(%Promise%, _result_.[[Value]]).
-              1. Perform PerformPromiseThen(_inner_, a function that calls _finish_ with a normal completion of its argument, a function that calls _finish_ with a throw completion of its argument).
+          1. Let _spawner_ be the surrounding agent.
+          1. Let _thread_ be a new agent of _spawner_'s agent cluster, sharing its heap and its realm. The [[CanBlock]] field of _thread_ is host-defined.
+          1. Let _outcome_ be a new Record { [[Completion]]: ~empty~ }.
+          1. Let _record_ be a new Abstract Closure with parameters (_completion_) that captures _outcome_ and performs the following steps when called:
+            1. Assert: _outcome_.[[Completion]] is ~empty~.
+            1. Set _outcome_.[[Completion]] to _completion_.
+            1. Return ~unused~.
+          1. Arrange for the following steps to be performed on _thread_ at each job boundary after the cancellation checkpoint, until _thread_ exits:
+            1. If _outcome_.[[Completion]] is ~empty~, return ~unused~.
+            1. If any computation of _thread_ is still unwinding as specified in <emu-xref href="#sec-thread-cancellation"></emu-xref>, return ~unused~.
+            1. If the microtask queue of _thread_ is non-empty, return ~unused~.
+            1. Close the microtask queue of _thread_ atomically with the preceding empty test.
+            1. Perform the exit steps in <emu-xref href="#sec-thread-cancellation"></emu-xref> and remove _thread_ from its agent cluster.
+            1. Let _completion_ be _outcome_.[[Completion]].
+            1. Enqueue the following publication job for _spawner_ as specified in <emu-xref href="#sec-threading-scheduling"></emu-xref>:
+              1. If _completion_ is a normal completion, perform FulfillPromise(_capability_.[[Promise]], _completion_.[[Value]]).
+              1. Else, perform ! Call(_capability_.[[Reject]], *undefined*, &laquo; _completion_.[[Value]] &raquo;).
               1. Return ~unused~.
-            1. Perform _finish_(_result_).
+            1. Return ~unused~.
+          1. As a single operation with respect to cancellation (<emu-xref href="#sec-thread-cancellation"></emu-xref>), associate _signal_ with _thread_ and enqueue on the microtask queue of _thread_ a job that performs the following steps:
+            1. Let _result_ be Completion(Call(_func_, *undefined*, _args_)).
+            1. If _result_ is a throw completion or _result_.[[Value]] is not an Object, return _record_(_result_).
+            1. If SameValue(_result_.[[Value]], _capability_.[[Promise]]) is *true*, return _record_(ThrowCompletion(a newly created *TypeError* object)).
+            1. Let _inner_ be Completion(PromiseResolve(%Promise%, _result_.[[Value]])).
+            1. If _inner_ is a throw completion, return _record_(_inner_).
+            1. Let _fulfilled_ be a new built-in function that performs _record_ with a normal completion of its first argument and returns *undefined*.
+            1. Let _rejected_ be a new built-in function that performs _record_ with a throw completion of its first argument and returns *undefined*.
+            1. Perform PerformPromiseThen(_inner_.[[Value]], _fulfilled_, _rejected_).
+            1. Return ~unused~.
           1. Return _capability_.[[Promise]].
         </emu-alg>
-        <p>The capability is created on the calling thread, so its reactions are that thread's reactions and the handle settles there (<emu-xref href="#sec-threading-scheduling"></emu-xref>).</p>
+        <p>While adoption is pending, an empty queue leaves the thread available for later jobs. Once its outcome is recorded, run each queued job in the usual order on that thread. This includes jobs posted by trailing jobs. Pending promises unrelated to the adopted result contribute no job until a reaction is enqueued. An abrupt completion in a separate reaction follows the ordinary rules for that reaction and cannot replace the recorded outcome. Draining grants no additional lifetime to a reference.</p>
 
-        <p>Adopting a thenable is a suspension of the thread and not a step it runs through. An async function returns a pending promise the moment it reaches its first `await`, so a thread that settled its handle with the returned value and ended would end while its function was still suspended: the body past the `await` would never run and the handle would resolve with a promise rather than with a result. The reactions on _inner_ are created on _thread_, so they are _thread_'s reactions and run on it, and _thread_ is therefore alive and running its own continuation until the adoption completes. That is the whole of what "the thread ends when the completion settles" means.</p>
-
-        <p>There is no separate step draining the thread's microtask queue. The settlement is delivered by a job on the spawning agent's queue, enqueued when _finish_ runs, and by then every job the thread queued before it has already run &mdash; the drain is a consequence of the queue rather than an operation performed on it. What the clause promises, that everything the thread did happens-before the spawner observes its result, holds for that reason.</p>
+        <emu-note>
+          <p>PromiseResolve performs the necessary observation of the result on the worker. A preliminary test for a callable *"then"* property would introduce a second observable lookup. Direct fulfilment publishes the already adopted value without consulting that property on the spawning agent.</p>
+          <p>Placing a single marker at the end of the queue would miss jobs enqueued behind it. Enqueuing the settlement immediately on another agent would give no ordering with the worker's remaining jobs.</p>
+        </emu-note>
       </emu-clause>
 
       <emu-clause id="sec-thread-cancellation">
@@ -13986,9 +14006,13 @@ let m: uint8 = do {
 
         <p>Otherwise, if an Await reaction is already queued but has not started, resume the suspended context in that job with a throw completion containing the signal's abort reason. If the input is still pending, detach the pair of reactions installed by that Await and enqueue this abrupt resumption on the awaiting agent. This choice and settlement of the input are ordered so the context resumes exactly once. Leave the input's state, handled status and other reactions unchanged. Resumption follows <emu-xref href="#sec-threading-scheduling"></emu-xref> and the ordinary suspension, disposal and reference-liveness rules.</p>
 
-        <p>An agent with a pending delivery or an ongoing unwind remains live. A further Await in cleanup or recovery does not receive a second injection of the same abort. A new cancellation-aware wait still observes the signal at entry. The thread handle follows the ordinary outcome of the thread function. Only an agent with no pending delivery and no unwinding in progress may abandon queued work and reject the handle directly with the abort reason.</p>
+        <p>For the exit test in <emu-xref href="#sec-createthread"></emu-xref>, each async body suspended at an Await on the agent at the first delivery is unwinding. This includes callers waiting for an inner computation and bodies waiting for an operation to deliver the abort. Each remains so until evaluation of that body completes normally or abruptly, including any further Await during cleanup or recovery. For an async generator, track only the request being served at that checkpoint, until AsyncGeneratorCompleteStep removes that request. The completion of a body does not require the settlement of a promise returned by that body. Ordinary adoption of the thread result and resumption of callers are unaffected.</p>
 
-        <p>When an agent leaves the cluster, withdraw its pending Lock and Condition requests and reject their promises with a *TypeError* exception. Return each fresh asynchronous Lock grant that the owner has neither received nor used, as specified in <emu-xref href="#sec-lock.prototype.asynchold"></emu-xref>. Neither abort nor exit releases an active holding. A Condition reacquires an existing holding, which its owner remains responsible for releasing.</p>
+        <p>This exit test applies independently of how the suspended computations were started or combined. It imposes no additional order on their resumptions. A computation started after that checkpoint is not itself included in the test. An interrupted computation can still await its result.</p>
+
+        <p>An agent with a pending delivery or an ongoing unwind remains live. A further Await in cleanup or recovery does not receive a second injection of the same abort. A new cancellation-aware wait still observes the signal at entry. Once <emu-xref href="#sec-createthread"></emu-xref> has recorded the outcome, cancellation can still reach suspended operations but cannot replace that outcome or abandon queued jobs. Before recording, an agent with no pending delivery and no unwinding in progress may abandon its queue. In that case, discard its queued work subject to the publication rule in <emu-xref href="#sec-threading-scheduling"></emu-xref>, close the queue, perform the exit steps, remove the agent and post a throw completion containing the abort reason by the same publication procedure.</p>
+
+        <p>On exit, withdraw each pending Lock, Condition and typed atomic wait request of the agent and reject its promise with a *TypeError* exception. A withdrawn waiter cannot consume a later notification. A grant job already in the queue participates in the ordinary drain. Return each fresh asynchronous Lock grant that the owner has neither received nor used, as specified in <emu-xref href="#sec-lock.prototype.asynchold"></emu-xref>. Its promise remains fulfilled. Neither abort nor exit releases an active holding. A Condition reacquires an existing holding, which its owner remains responsible for releasing.</p>
 
         <p>There is no checkpoint at a loop back-edge. A computation with no suspension point is cancelled cooperatively, by reading the signal's aborted state, which crosses threads because the signal is an object of the shared heap and because an abort on one thread and the read that observes it on another are ordered by <emu-xref href="#sec-threading-memory-model"></emu-xref>.</p>
 
@@ -14138,6 +14162,7 @@ let m: uint8 = do {
           <h1>Waiting</h1>
           <p>`Atomics.wait`, `Atomics.waitAsync`, and `Atomics.notify` on a typed target use the WaiterList of the pinned edition, keyed by the target's [[Block]] and [[ByteIndex]] as they are keyed for a TypedArray. A wait on storage the implementation has not placed in a Shared Data Block places it in one, which is the promotion <emu-xref href="#sec-shared-storage"></emu-xref> describes and the one case in which it is forced rather than discovered.</p>
           <p>`Atomics.wait` throws a *TypeError* exception where the surrounding agent's [[CanBlock]] is *false*, as it does today. A wait is a cancellation checkpoint (<emu-xref href="#sec-thread-cancellation"></emu-xref>): a signal aborted while a wait is parked wakes it, and the wait then throws the signal's abort reason. The reactions of `Atomics.waitAsync` run on the agent that created them, as every reaction does (<emu-xref href="#sec-threading-scheduling"></emu-xref>).</p>
+          <p>For an asynchronous wait on a typed target, selection by a notification, cancellation while parked and withdrawal on exit are mutually exclusive. Whichever occurs first removes the waiter from the WaiterList. A waiter selected by `Atomics.notify` is counted once and its promise is to be fulfilled with *"ok"*. A later abort or exit of the requesting agent cannot undo that selection. Publish the settlement as specified in <emu-xref href="#sec-threading-scheduling"></emu-xref>. A waiter removed before selection cannot consume a notification.</p>
         </emu-clause>
       </emu-clause>
     </emu-clause>
@@ -14178,7 +14203,7 @@ let m: uint8 = do {
           <p>It returns a promise for a release function, fulfilled when the Lock has been acquired for the calling agent. The promise's reactions run on the agent that created them, as every reaction does (<emu-xref href="#sec-threading-scheduling"></emu-xref>), so the critical section that follows the `await` runs on the thread that asked for the Lock.</p>
           <p>A selected request reserves the Lock until the requesting agent can accept it. Selection alone does not confer ownership. Commit the acquisition and perform FulfillPromise with the promise and its release function in one step, without invoking user code. In particular, there is no lookup of a *"then"* property on the function.</p>
           <p>Until the promise is fulfilled, the acquisition is a cancellation checkpoint (<emu-xref href="#sec-thread-cancellation"></emu-xref>). If an abort is delivered while the request is pending, including after selection but before fulfilment, withdraw that request and reject its promise with the abort reason. If the Lock was reserved for that request, make it available to another acquirer. Withdrawal does not release any other acquisition, even one by the same agent. An abort does not revoke a fulfilled acquisition of a live agent.</p>
-          <p>Track delivery separately for each grant. Delivery occurs when the owning agent receives the release function as the normal result of Await or as the argument to a fulfilment handler. A resolving function invoked by the intrinsic promise adoption machinery only forwards the release function. Delivery still requires a consumer. An unrelated job, an abrupt resumption in place of that result or receipt on a different agent does not deliver the grant. Using the holding for a Condition wait or releasing it also ends its unused status. If the agent exits while a grant is unused, return that holding to the Lock's waiters. An owner that has received or used the holding is responsible for releasing it, including when cancellation interrupts a later Await.</p>
+          <p>Track delivery separately for each grant. Delivery occurs when the owning agent receives the release function as the normal result of Await or as the argument to a fulfilment handler. A resolving function invoked by intrinsic promise adoption and the internal reactions that record a thread result only forward the release function. Delivery still requires a consumer. An unrelated job, an abrupt resumption in place of that result or receipt on a different agent does not deliver the grant. Using the holding for a Condition wait or releasing it also ends its unused status. If the agent exits while a grant is unused, return that holding to the Lock's waiters. An owner that has received or used the holding is responsible for releasing it, including when cancellation interrupts a later Await.</p>
           <p>The release function may be called once, by the agent that received it. A second call, or a call from another agent, is a *TypeError* exception. Tolerating a stale release would unlock a critical section that by then belongs to somebody else, which is the one failure a Lock exists to prevent.</p>
         </emu-clause>
 
