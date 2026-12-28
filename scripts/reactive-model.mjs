@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+
+// Baseline for #sec-reactivity. This program never imports the interpreter or
+// evaluates fixture source. Model local identities, execution order and state
+// separately, including the prefix that survives an abrupt completion.
+const cases = [];
+const plain = ['disabled', 'automatic'];
+const typed = ['automatic'];
+function script(id, clause, modes, source, events, state, site = null, error = null) {
+  cases.push({
+    id, clause, modes, comparison: 'script', source,
+    expected: { completion: 'normal', bodyEntered: true, diagnostic: null, errorClass: null,
+      result: { events, state, site, error } },
+  });
+}
+const prelude = 'const events = []; let site = null, error = null;\n';
+const report = state => `\nJSON.stringify({events, state: ${state}, site, error});`;
+const caught = body => `try { ${body} site = null; } catch (e) { error = e.name; }`;
+
+// Both controls use the same operations as the first milestone, without a sink.
+for (const checked of [false, true]) {
+  const input = { left: 7, right: 7 };
+  let active = 'left';
+  const values = [input[active]];
+  const commands = ['pull();'];
+  for (const [key, value] of [['useLeft', false], ['left', 8], ['right', 9], ['right', 10]]) {
+    if (key === 'useLeft') active = value ? 'left' : 'right';
+    else input[key] = value;
+    commands.push(key === 'useLeft' ? 'switchToRight(); pull();' : `${key} = ${value}; pull();`);
+    values.push(input[active]);
+  }
+  const byte = checked ? ': uint8' : '';
+  script(checked ? 'bindings' : 'ordinary-bindings', 'sec-typed-bindings', checked ? typed : plain,
+    prelude + `let left${byte} = 7, right${byte} = 7;
+let useLeft${checked ? ': boolean' : ''} = true;
+const copied = left;
+function pull() { events.push(Number(useLeft ? left : right)); }
+function switchToRight() { useLeft = false; }
+${commands.join('\n')}` + report('[Number(copied), Number(left), Number(right)]'),
+    values, [7, input.left, input.right]);
+}
+
+script('alias-descriptor', 'sec-reactivity', plain, prelude + `const row = { amount: 1 };
+const alias = row;
+Object.defineProperty(row, "locked", { value: 4 });
+alias.amount = 2;
+events.push(Object.keys(row).join(","), Reflect.set(row, "locked", 5));
+events.push(Object.getOwnPropertyDescriptor(alias, "locked").writable);`
+  + report('[alias === row, row.amount, row.locked]'), ['amount', false, false], [true, 2, 4]);
+
+script('presence', 'sec-reactivity', plain, prelude + `const row = {};
+const list = [undefined, -0];
+function observe() {
+  events.push(Object.hasOwn(row, "key") ? {tag:typeof row.key} : {tag:"absent"});
+  events.push(0 in list ? {tag:typeof list[0]} : {tag:"hole"});
+}
+observe();
+row.key = undefined;
+delete list[0];
+observe();
+delete row.key;
+observe();` + report('[list.length, {tag:Object.is(list[1], -0) ? "-0" : "+0"}]'),
+  ['absent', 'undefined', 'undefined', 'hole', 'absent', 'hole'].map(tag => ({ tag })), [2, { tag: '-0' }]);
+
+script('getter-reentry', 'sec-reactivity', plain, prelude + `let saved = 0;
+const row = {
+  get amount() { events.push("read"); return saved; },
+  set amount(n) { events.push("write"); saved = n; throw new RangeError(); }
+};
+${caught('site = "setter"; row.amount = row.amount + 2;')}
+events.push(row.amount);` + report('saved'), ['read', 'write', 'read', 2], 2, 'setter', 'RangeError');
+
+script('history-prefix', 'sec-reactivity', plain, prelude + `const tags = ["teal"];
+const original = tags;
+for (const value of ["gold", "teal"]) {
+  const old = original.splice(0, 1, value);
+  events.push([old[0], tags[0]]);
+}` + report('tags'), [['teal', 'gold'], ['gold', 'teal']], ['teal']);
+
+// Assign ordinals at first encounter. Placement IDs are local to this trace.
+// The command explicitly tells the model which occurrence is removed. There
+// is no implicit placement tracking in the baseline language.
+const aliases = [0, 1, 0];
+const placements = aliases.map((node, index) => ({ node, placement: index }));
+const before = placements.slice();
+placements.splice(0, 1, { node: aliases[0], placement: placements.length });
+script('equal-reinsert', 'sec-reactivity', plain, prelude + `const shared = {};
+const list = [shared, {}, shared];
+const names = new Map();
+function id(node) {
+  if (!names.has(node)) names.set(node, names.size);
+  return names.get(node);
+}
+const order = [0, 1, 2];
+function snapshot() {
+  return list.map((node, i) => ({ node:id(node), placement:order[i] }));
+}
+events.push(snapshot());
+const removed = list.splice(0, 1, shared);
+order[0] = 3;
+events.push(removed[0] === list[2]);` + report('snapshot()'), [before, true], placements);
+
+
+const ids = [2n ** 53n, 2n ** 53n + 1n];
+script('wide-keys', 'sec-equality-and-comparison', typed, prelude + `const first: uint64 = 9007199254740992;
+const second: uint64 = 9007199254740993;
+events.push(first === second);` + report('[{type:"uint64",digits:String(first)},{type:"uint64",digits:String(second)}]'),
+  [false], ids.map(value => ({ type: 'uint64', digits: String(value) })));
+
+// Bounded insertion model. Complete iteration, validate the entire byte rest,
+// then commit each writable destination in order. A refusal keeps the prefix.
+for (const variant of ['iterator', 'admission', 'locked', 'success']) {
+  const cells = [12, 28, 40, 32];
+  const events = ['start', 'write-0'];
+  const args = [36, variant === 'locked' || variant === 'success' ? 44 : 'bad'];
+  cells[0] = 16;
+  let site = null;
+  let error = null;
+  if (variant === 'iterator') {
+    site = 'iterator';
+    error = 'SyntaxError';
+  } else {
+    events.push('end');
+    if (!args.every(n => Number.isInteger(n) && n >= 0 && n <= 255)) {
+      site = 'admission';
+      error = 'TypeError';
+    } else {
+      events.push('species');
+      for (const [i, n] of args.entries()) {
+        if (i === 1 && variant === 'locked') {
+          site = 'destination';
+          error = 'TypeError';
+          break;
+        }
+        cells[1 + i] = n;
+      }
+    }
+  }
+  // The species getter witnesses the boundary independently of the error class.
+  const source = prelude + `const bank: [].<uint8> = [12,28,40,32];
+bank.reserve(12);
+const alias: any = bank;
+let ref position = bank[1];
+${variant === 'locked' ? 'Object.defineProperty(bank, "2", {writable:false});' : ''}
+Object.defineProperty(alias, "constructor", {value:{
+  get [Symbol.species]() { events.push("species"); site = "destination"; return Array; }
+}});
+function* paste() {
+  events.push("start");
+  yield 36;
+  alias[0] = 16;
+  events.push("write-0");
+  yield ${JSON.stringify(args[1])};
+  ${variant === 'iterator' ? 'throw new SyntaxError();' : 'events.push("end"); site = "admission";'}
+}
+const input: any = paste();
+${caught('site = "iterator"; alias.splice(1, 2, ...input);')}`
+    + report('[bank.join(","), Number(position), bank === alias, bank.capacity >= 12]');
+  script('splice-' + variant, variant === 'locked' ? 'sec-typed-store-continuations' : 'sec-prepare-array-insertion-arguments',
+    typed, source, events, [cells.join(','), cells[1], true, true], site, error);
+}
+
+for (const pinned of [false, true]) {
+  script(pinned ? 'suspended-pin' : 'released-pin', 'sec-reference-iteration', typed, prelude + `const bank: [].<uint8> = [16,36,40,32];
+bank.reserve(12);
+const dynamic: any = 999;
+function* samples() { for (const ref n of bank) yield n; }
+const cursor = samples();
+events.push(Number(cursor.next().value));
+${pinned ? '' : 'cursor.return();'}
+${caught('site = "push"; bank.push(dynamic);')}
+bank[1] = 20;
+events.push(Number(bank[1]));
+${pinned ? 'cursor.return();' : ''}
+bank.push(48);` + report('bank.join(",")'), [16, 20], '16,20,40,32,48', 'push', pinned ? 'TypeError' : 'RangeError');
+}
+script('relocation', 'sec-reference-liveness', typed, prelude + `const bank: [].<uint8> = [8,24];
+let ref first = bank[0];
+const pair = bank.window.<2>(0);
+first = 16;
+events.push(Number(pair[0]));
+bank.reserve(bank.capacity + 1);
+${caught('site = "reference"; events.push(Number(first));')}
+try { events.push(Number(pair[0])); } catch (e) { events.push(e.name); }`
+  + report('Number(bank[0])'), [16, 'TypeError'], 16, 'reference', 'TypeError');
+
+// Distinguish a failure before body entry from a run-time abrupt completion.
+for (const early of [true, false]) {
+  cases.push({
+    id: early ? 'duplicate-binding' : 'uninitialized-binding', clause: 'sec-typed-bindings',
+    modes: plain, comparison: 'script', source: early ? 'let x; let x;' : 'read(); let x; function read(){ return x; }',
+    expected: { completion: 'throw', bodyEntered: !early, diagnostic: null,
+      errorClass: early ? 'SyntaxError' : 'ReferenceError', result: null },
+  });
+}
+for (const checked of [false, true]) {
+  cases.push({
+    id: checked ? 'typed-forwarding' : 'live-forwarding', clause: 'sec-typed-bindings', modes: checked ? typed : plain,
+    comparison: 'module',
+    sources: {
+      main: 'import { x, update } from "owner"; const copy = x; update(); if (copy !== 7 || x !== 9) throw new Error();',
+      owner: `export let x${checked ? ': uint8' : ''} = 7; export function update() { x = 9; }`,
+    },
+    expected: { status: 'fulfilled', loaded: ['main', 'owner'], bodyEntries: ['owner', 'main'], errorClass: null, diagnostic: null },
+  });
+}
+
+const spec = readFileSync(new URL('../spec.emu', import.meta.url), 'utf8');
+assert.equal(new Set(cases.map(c => c.id)).size, cases.length);
+for (const c of cases) {
+  assert(spec.includes(`id="${c.clause}"`), c.id);
+  assert(c.modes.length && c.expected && (c.source || c.sources), c.id);
+}
+const corpus = JSON.stringify({ version: 1, cases }, null, 2) + '\n';
+const [flag, path] = process.argv.slice(2);
+if (flag === '--check') {
+  if (path) assert(readFileSync(path, 'utf8') === corpus, 'Regenerate the reactive corpus');
+  console.log(`Validated ${cases.length} baseline scenarios`);
+} else if (flag) {
+  writeFileSync(flag, corpus);
+} else {
+  process.stdout.write(corpus);
+}

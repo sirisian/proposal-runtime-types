@@ -73,3 +73,7 @@ The specification is authored in [ecmarkup](https://github.com/tc39/ecmarkup). T
 npm install
 npm run build   # produces build/index.html
 ```
+
+## Reactivity baseline
+
+`npm run build` validates the independent baseline model and its clause references before strict ecmarkup. From this checkout, run `node scripts/reactive-model.mjs --check ../engine262-proposal-runtime-types/test/engine262/runtime-types/conformance/reactivity.json` for a byte comparison at pinned revisions. Omit `--check` to regenerate that file after reviewing a semantic change. The generator runs without the engine. It models language operations with consumers absent. UI, scheduling and transport fixtures are tracked separately.

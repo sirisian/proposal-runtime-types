@@ -7,7 +7,8 @@
     "build": "npm run build-loose -- --strict",
     "build-loose": "node -e 'fs.mkdirSync(\"build\", { recursive: true })' && ecmarkup --load-biblio @tc39/ecma262-biblio --verbose spec.emu build/index.html --lint-spec",
     "check:diagnostics": "node scripts/diagnostics.mjs",
-    "prebuild": "npm run check:diagnostics"
+    "check:reactivity": "node scripts/reactive-model.mjs --check",
+    "prebuild": "npm run check:diagnostics && npm run check:reactivity"
   },
   "homepage": "https://github.com/sirisian/proposal-runtime-types#readme",
   "repository": {
