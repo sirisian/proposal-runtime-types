@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-// Baseline for #sec-reactivity. This program never imports the interpreter or
+// Controls and module probes for #sec-reactivity. This program never imports the interpreter or
 // evaluates fixture source. Model local identities, execution order and state
 // separately, including the prefix that survives an abrupt completion.
 const cases = [];
@@ -206,6 +206,35 @@ for (const checked of [false, true]) {
   });
 }
 
+// The oracle uses explicit checkpoints and ordinary host values.
+// The three assertions run in module bodies. No queue or graph implementation
+// is shared with the interpreter.
+const standard = 'import { memo, effect, Changes, isCycle } from "std:reactivity";\n';
+function reactive(id, clause, body) {
+  cases.push({ id, clause, modes: typed, comparison: 'module', sources: { main: standard + body },
+    expected: { status: 'fulfilled', loaded: ['main'], bodyEntries: ['main'], errorClass: null, diagnostic: null } });
+}
+const observed = [7, 7, 7, 9, 10];
+reactive('memo-demand', 'sec-initialize-memo', `let a = 7, b = 7, left = true;
+@memo const selected = left ? a : b;
+const pulls = [selected]; left = false; pulls.push(selected);
+a = 8; pulls.push(selected); b = 9; pulls.push(selected); b = 10; pulls.push(selected);
+if (JSON.stringify(pulls) !== '${JSON.stringify(observed)}') throw "demand";`);
+reactive('cycle-repair', 'sec-reactive-collection', `let connected = true;
+@memo const a = connected ? b : 4;
+@memo const b = a + 1;
+let failure;
+try { a; } catch (e) { failure = e; }
+if (!isCycle(failure)) throw "missing cycle";
+connected = false;
+if (b !== 5) throw "missing repair";`);
+reactive('group-preview', 'sec-reactive-delivery', `let n = 1;
+@memo const twice = n * 2;
+const stop = effect(() => twice, () => { throw "inline delivery"; });
+const preview = Changes.group(() => { n = 4; const at = twice; n = 1; return at; });
+stop(); stop();
+if (preview !== 8 || twice !== 2) throw "preview";`);
+
 const spec = readFileSync(new URL('../spec.emu', import.meta.url), 'utf8');
 assert.equal(new Set(cases.map(c => c.id)).size, cases.length);
 for (const c of cases) {
@@ -216,7 +245,7 @@ const corpus = JSON.stringify({ version: 1, cases }, null, 2) + '\n';
 const [flag, path] = process.argv.slice(2);
 if (flag === '--check') {
   if (path) assert(readFileSync(path, 'utf8') === corpus, 'Regenerate the reactive corpus');
-  console.log(`Validated ${cases.length} baseline scenarios`);
+  console.log(`Validated ${cases.length} reactive scenarios`);
 } else if (flag) {
   writeFileSync(flag, corpus);
 } else {
