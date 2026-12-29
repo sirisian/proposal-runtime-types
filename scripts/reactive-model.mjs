@@ -405,6 +405,45 @@ const old=instance;n=2;
 if(old.value!==1||instance.value!==2||clicks!==0)throw "capture";
 instance.fire();if(clicks!==1)throw "event";`);
 
+const history = 'sec-reactive-history';
+const coverage = 'sec-reactive-coverage';
+reactive('history-presence', history, `const o:any={};const j=Changes.open(o);
+o.v=undefined;delete o.v;delete o.v;
+const a=j.next().edits[0],b=j.next().edits[0];
+if(!a.isNew||a.before.present||!Object.hasOwn(a.after,"value")||a.after.value!==undefined||
+   !b.before.present||b.after.present||b.kind!=="UnsetOperation"||j.next()!==undefined)throw "presence";
+j.close();j.close();if(j.next().kind!=="closed")throw "close";`);
+reactive('history-cut', history, `const o={n:0};let j:any;
+try{Changes.group(()=>{o.n=1;j=Changes.open(o);o.n=2;o.n=3;throw 4})}catch(e){if(e!==4)throw e}
+const g=j.next();
+if(j.baseline.definitions[0].fields[0].value!==1||g.base!==0||g.revision!==1||
+   g.edits.length!==2||g.edits[0].before.value!==1||g.edits[1].after.value!==3)throw "cut";j.close();`);
+reactive('history-detach', history, `const child={n:1};const root:any={a:child,b:child};
+const j=Changes.open(root,{paths:true});child.n=2;delete root.a;delete root.b;child.n=3;
+const e=j.next().edits[0];j.next();const last=j.next().edits[0];
+if(e.paths.length!==2||e.before.value!==1||e.after.value!==2||e.owner!==last.before.ref||
+   e.nextVersion!==last.before.version||j.next()!==undefined)throw "alias";j.close();`);
+reactive('history-placement', history, `const a:[].<uint8>=[2,2];const j=Changes.open(a);
+a.splice(0,1,2);const e=j.next().edits[0];
+if(e.kind!=="SpliceOperation"||e.start!==0||e.removed[0].placement===e.inserted[0].placement)throw "identity";
+a.length=4;const g=j.next().edits[0];if(g.inserted.length!==2||g.inserted[1].value!==0)throw "growth";j.close();`);
+reactive('history-shrink', history, `const a=[1,2,3];Object.defineProperty(a,"1",{configurable:false});
+const j=Changes.open(a);if(Reflect.defineProperty(a,"length",{value:0}))throw "locked";
+const e=j.next().edits[0];if(e.start!==2||e.removed[0].value!==3||a.length!==2)throw "tail";j.close();`);
+reactive('history-overflow', history, `const o={x:1};const j=Changes.open(o,{maxGroups:1});const k=Changes.open(o);
+o.x=2;o.x=3;if(j.next().reason!=="overflow"||j.next().kind!=="closed"||k.next().revision!==1||
+   k.next().revision!==2)throw "overrun";k.close();`);
+reactive('coverage-inline', coverage, `value class Pixel {tone:uint8=3}
+const a:[].<Pixel>=[new Pixel()];let ref live=a[0];const copy=a[0];const j=Changes.open(a);
+live.tone=5;copy.tone=6;const e=j.next().edits[0];
+if(e.key!=="0"||e.before.inline.fields[0].value!==3||e.after.inline.fields[0].value!==5||
+   j.next()!==undefined)throw "owner";j.close();`);
+reactive('coverage-backing', coverage, `const a:[2].<uint8>=[1,2];const j=Changes.open(a);
+const v=new Uint8Array(a.buffer);v[0]=7;
+if(j.next().kind!=="gap"||a[0]!==7)throw "storage";
+let rejected=0;try{Changes.open(a)}catch(e){if(e instanceof TypeError)rejected++}
+if(rejected!==1)throw "admission";`);
+
 const spec = readFileSync(new URL('../spec.emu', import.meta.url), 'utf8');
 assert.equal(new Set(cases.map(c => c.id)).size, cases.length);
 for (const c of cases) {
