@@ -456,6 +456,53 @@ if(b[0].fields[0].version!==0||b[1].version!==0||b[1].fields[0].value!==0||
    e.length!==4||e[1].removed[0].version!==1||e[1].inserted[1].version!==1||
    e[3].removed[0].version!==2||e[0].after.value!==1)throw "version";
 j.close();`);
+reactive('history-discovery-order', history, `const a:any=[];
+a[1]={n:1};a[0]={n:0};
+const j=Changes.open(a),d=j.baseline.definitions;
+if(d[0].fields[0].ref!==2||d[1].fields[0].value!==0||d[2].fields[0].value!==1)throw "order";
+const b:any=[];b[1]=a[0];b[0]={n:2};a.push(b);
+const e=j.next().edits[0],f=e.definitions;
+if(f.length!==2||f[0].id!==4||f[0].fields[0].ref!==5||f[0].fields[1].ref!==2||
+   f[1].fields[0].value!==2)throw "new array";
+j.close();`);
+reactive('history-shift-attributes', history, `const a=[10,20,30,40,50];
+Object.defineProperty(a,"1",{enumerable:false});
+const j=Changes.open(a),base=j.baseline.definitions[0].fields;
+a.shift();const g=j.next(),e=g.edits[0];
+if(g.kind!=="group"||e.start!==0||e.removed.length!==3||e.inserted.length!==2||
+   e.inserted[0].placement!==base[1].placement||!e.inserted[0].enumerable||
+   e.inserted[1].placement!==base[2].placement||e.inserted[1].enumerable)throw "suffix";
+a.reverse();const p=j.next().edits[0].inserted;
+if(p[1].placement!==base[3].placement||p[1].enumerable||p[1].value!==40||
+   !p[2].enumerable||base[1].enumerable)throw "destination";
+j.close();`);
+reactive('history-last-route', history, `const a:any={v:0},b:any={a};a.b=b;
+const rows=[a,b],pins=[b],j=Changes.open({rows,pins},{paths:true}),k=Changes.open(rows);
+Changes.group(()=>{rows.splice(0,2);a.v=1;pins.pop();a.v=2;rows.push(b);a.v=3});
+const e=j.next().edits,r=k.next().edits;
+if(e.length!==5||r.length!==3||e[0].physical!==r[0].physical||e[4].physical!==r[2].physical||
+   JSON.stringify(e[1].paths)!=='[["pins","0","a"]]'||e[3].definitions.length!==2||
+   e[3].definitions[1].fields[0].value!==2||e[4].before.value!==2||
+   e[4].version!==2||r[2].version!==1)throw "cycle";
+j.close();k.close();`);
+reactive('history-reroute', history, `const leaf={v:0},array=[{leaf}];
+const j=Changes.open(array,{paths:true});
+leaf.v=1;array.splice(0,1,{other:leaf});leaf.v=2;
+const first=j.next().edits[0],move=j.next().edits[0],last=j.next().edits[0];
+if(first.owner!==last.owner||last.version!==first.nextVersion||move.definitions.length!==1||
+   move.definitions[0].fields[0].ref!==first.owner||move.definitions[0].fields[0].version!==1||
+   JSON.stringify(last.paths)!=='[["0","other"]]')throw "continuous";
+j.close();`);
+reactive('history-window-sort', history, `const a:[].<uint8>=[9,3,1,1,2,8];
+const w=a.window.<4>(1),j=Changes.open(a),b=j.baseline.definitions[0].fields;
+w.sort((x,y)=>Number(x)-Number(y));
+const e=j.next().edits[0];
+if(e.kind!=="SpliceOperation"||e.start!==1||e.removed.length!==4||e.inserted.length!==4||
+   !e.inserted.every((s,i)=>s.key===String(i+1)&&s.placement===b[[2,3,4,1][i]].placement)||
+   Number(a[0])!==9||Number(a[5])!==8)throw "offset";
+w.sort((x,y)=>Number(x)-Number(y));
+if(j.next()!==undefined)throw "identity";
+j.close();`);
 reactive('history-ref-retirement', history, `const bank:[].<uint8>=[1,2];let ref live=bank[0];
 const j=Changes.open({bank},{paths:true});live=3;bank.reserve(bank.capacity+1);
 let failed=false;try{live=4}catch(e){failed=e instanceof TypeError}
