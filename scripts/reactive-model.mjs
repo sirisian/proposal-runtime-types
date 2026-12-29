@@ -209,7 +209,7 @@ for (const checked of [false, true]) {
 // The oracle uses explicit checkpoints and ordinary host values.
 // These assertions run in module bodies. No queue or graph implementation
 // is shared with the interpreter.
-const standard = 'import { memo, effect, Changes, isCycle } from "std:reactivity";\n';
+const standard = 'import { memo, effect, Changes, isCycle, view } from "std:reactivity";\n';
 function reactive(id, clause, body) {
   cases.push({ id, clause, modes: typed, comparison: 'module', sources: { main: standard + body },
     expected: { status: 'fulfilled', loaded: ['main'], bodyEntries: ['main'], errorClass: null, diagnostic: null } });
@@ -304,6 +304,60 @@ if(Reflect.defineProperty(a,"length",{value:0}))throw "locked";
 if(n.v!==2||state.join()!=="1,2"||capacity!==room)throw "survivors";
 const size=n;Reflect.defineProperty(a,"length",{value:0});
 if(n!==size)throw "provisional";`);
+
+const cursors = 'sec-reactive-cursors';
+const records = 'sec-reactive-records';
+const source = [1, 2, 3, 4];
+const frames = [source.slice(1, 3)];
+source.unshift(0);
+frames.push(source.slice(1, 3), source.slice(3, 5));
+reactive('window-read', cursors, `const xs:[].<uint8>=[1,2,3,4];let start=1;
+const p=view(xs).window(()=>start,2);@memo const rows=p.snapshot();
+const first=rows;xs.push(5);if(first!==rows)throw "tail";
+xs.unshift(0);const second=rows;start=3;
+if(JSON.stringify([first,second,rows])!=='${JSON.stringify(frames)}')throw "frames";`);
+reactive('window-exact', cursors, `const a:[].<uint8>=[3,1];const p=view(a);
+const max:uint64=18446744073709551615;
+const count:uint64=p.window(max,max).window(2,1).length;
+if(count!==uint64(0)||p.at(max)!==undefined||p.at(-1)!==uint8(1))throw "range";
+let errors=0;try{p[max];}catch(e){if(e instanceof RangeError)errors++;}
+try{p[0]=3;}catch(e){if(e instanceof TypeError)errors++;}
+if(errors!==2)throw "access";`);
+reactive('window-placements', cursors, `const row={n:1};const a=[row,row];
+const page=view(a).take(1);@memo const items=page.snapshot();
+const first=items;a[0]=row;if(first!==items)throw "store";
+a.splice(0,1,row);if(first===items||first[0]!==items[0])throw "insert";
+row.n=3;if(first[0].n!==3)throw "reference";`);
+
+const child = {};
+const ink = () => !Object.hasOwn(child, 'accent') ? 'Sea' : child.accent ?? 'Off';
+const colors = [ink()];
+child.accent = undefined;
+colors.push(ink());
+child.accent = 'Ochre';
+colors.push(ink());
+delete child.accent;
+colors.push(ink());
+reactive('studio-branch', records, `const style:any={};
+@memo const color=!Object.hasOwn(style,"accent")?"Sea":style.accent===undefined?"Off":style.accent;
+const trace=[color];style.accent=undefined;trace.push(color);style.accent="Ochre";trace.push(color);
+delete style.accent;trace.push(color);
+if(trace.join()!=="${colors.join()}")throw "inherit";`);
+reactive('record-order', records, `const s=Symbol();const o={a:1,b:2};
+@memo const keys=Object.keys(o);@memo const all=Reflect.ownKeys(o);
+const k=keys,n=all;o.a=3;if(k!==keys||n!==all)throw "value";
+o[s]=4;if(k!==keys||n===all)throw "symbol";
+delete o.a;o.a=1;if(keys.join()!=="b,a")throw "order";`);
+reactive('class-receiver', records, `class Base {#v:uint8=2;get n(){return this.#v;} set(v:uint8){this.#v=v;}}
+class Row extends Base {get shown(){return super.n;}}
+const a=new Row(),b=new Row();const write=a.set.bind(a);
+@memo const shown={n:a.shown};const old=shown;b.set(4);write(2);
+if(shown!==old)throw "receiver";write(3);if(shown.n!==uint8(3))throw "setter";`);
+reactive('record-representation', records, `const o:any={v:NaN};@memo const selected={v:o.v};
+const start=selected;o.v=NaN;if(start!==selected)throw "nan";
+o.v=0;const positive=selected;o.v=-0;if(positive===selected)throw "sign";
+o.v=decimal64.parse("1.0");const one=selected;o.v=decimal64.parse("1.00");
+if(one===selected)throw "cohort";`);
 
 const spec = readFileSync(new URL('../spec.emu', import.meta.url), 'utf8');
 assert.equal(new Set(cases.map(c => c.id)).size, cases.length);
