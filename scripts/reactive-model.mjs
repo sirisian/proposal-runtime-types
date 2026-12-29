@@ -433,6 +433,36 @@ const e=j.next().edits[0];if(e.start!==2||e.removed[0].value!==3||a.length!==2)t
 reactive('history-overflow', history, `const o={x:1};const j=Changes.open(o,{maxGroups:1});const k=Changes.open(o);
 o.x=2;o.x=3;if(j.next().reason!=="overflow"||j.next().kind!=="closed"||k.next().revision!==1||
    k.next().revision!==2)throw "overrun";k.close();`);
+reactive('history-path-siblings', history, `const parent:any={},leaf={n:0};
+let shared:any=parent;
+for(let i=0;i<18;i++)shared={a:shared,b:shared};
+parent.back=shared;parent.first=leaf;parent.second=leaf;
+const j=Changes.open({parent},{paths:true,maxBytes:65536});
+leaf.n=1;const g=j.next();
+if(g.kind!=="group"||JSON.stringify(g.edits[0].paths)!=='[["parent","first"],["parent","second"]]')throw "paths";
+j.close();`);
+reactive('history-path-overflow', history, `const leaf={n:0};let root:any=leaf;
+for(let i=0;i<18;i++)root={a:root,b:root};
+const j=Changes.open(root,{paths:true,maxBytes:65536}),other=Changes.open(root,{maxBytes:65536});
+leaf.n=1;const g=j.next();
+if(g.kind!=="gap"||g.reason!=="overflow"||j.next().kind!=="closed"||
+   other.next().edits[0].after.value!==1||leaf.n!==1)throw "budget";
+other.close();`);
+reactive('history-version-cuts', history, `const item={v:0},rows=[item,item];
+const j=Changes.open(rows);
+Changes.group(()=>{item.v=1;rows.reverse();item.v=2;rows.pop()});
+const b=j.baseline.definitions,e=j.next().edits;
+if(b[0].fields[0].version!==0||b[1].version!==0||b[1].fields[0].value!==0||
+   e.length!==4||e[1].removed[0].version!==1||e[1].inserted[1].version!==1||
+   e[3].removed[0].version!==2||e[0].after.value!==1)throw "version";
+j.close();`);
+reactive('history-ref-retirement', history, `const bank:[].<uint8>=[1,2];let ref live=bank[0];
+const j=Changes.open({bank},{paths:true});live=3;bank.reserve(bank.capacity+1);
+let failed=false;try{live=4}catch(e){failed=e instanceof TypeError}
+bank[0]=5;const a=j.next().edits[0],b=j.next().edits[0];
+if(!failed||a.paths[0][0]!=="bank"||a.after.value!==3||b.before.value!==3||
+   b.after.value!==5||b.owner!==a.owner||j.next()!==undefined)throw "lifetime";
+j.close();`);
 reactive('coverage-inline', coverage, `value class Pixel {tone:uint8=3}
 const a:[].<Pixel>=[new Pixel()];let ref live=a[0];const copy=a[0];const j=Changes.open(a);
 live.tone=5;copy.tone=6;const e=j.next().edits[0];
