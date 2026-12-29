@@ -207,7 +207,7 @@ for (const checked of [false, true]) {
 }
 
 // The oracle uses explicit checkpoints and ordinary host values.
-// The three assertions run in module bodies. No queue or graph implementation
+// These assertions run in module bodies. No queue or graph implementation
 // is shared with the interpreter.
 const standard = 'import { memo, effect, Changes, isCycle } from "std:reactivity";\n';
 function reactive(id, clause, body) {
@@ -234,6 +234,76 @@ const stop = effect(() => twice, () => { throw "inline delivery"; });
 const preview = Changes.group(() => { n = 4; const at = twice; n = 1; return at; });
 stop(); stop();
 if (preview !== 8 || twice !== 2) throw "preview";`);
+
+// The vector is an ordinary model of committed destinations. The probes
+// below compare pulls inside the catch with the independently computed prefix.
+const publication = 'sec-reactive-array-publication';
+const data = [8, 24, 40, 32];
+const sample = () => [data[0], data[1], data.length];
+const steps = [sample()];
+data[0] = 12;
+data[1] = 28;
+steps.push(sample());
+data[0] = 16; // iterator edit, followed by failed admission
+steps.push(sample());
+for (const [index, value] of [[1, 36], [2, 44]]) {
+  if (index === 2) break;
+  data[index] = value;
+}
+steps.push(sample());
+reactive('array-committed-prefix', publication, `const bank:[].<uint8>=[8,24,40,32];
+bank.reserve(12);
+Object.defineProperty(bank,"2",{writable:false});
+const old=bank;let ref head=old[0];const pair=old.window.<2>(0);
+@memo const pull=[pair[0],bank[1],bank.length];
+const events=[pull];
+head=12;pair[1]=28;events.push(pull);
+function* input(){yield 20;old[0]=16;yield "bad";}
+const dynamic:any=input();
+try {old.splice(1,1,...dynamic);throw "admission";}
+catch(e){if(!(e instanceof TypeError))throw e;events.push(pull);}
+try {Changes.group(()=>bank.splice(1,2,36,44));throw "locked";}
+catch(e){if(!(e instanceof TypeError))throw e;events.push(pull);}
+const saved=pull;old.splice(1,1,36);
+if (saved!==pull || JSON.stringify(events)!=='${JSON.stringify(steps)}'
+  || bank.join()!=='${data.join()}') throw "wrong prefix";`);
+
+reactive('array-position-and-borrow', publication, `const a:[].<uint8>=[1,2,3];
+a.reserve(9);let ref head=a[0];let ref tail=a[2];const window=a.subarray(0,2);
+@memo const logical={v:a[0]}; @memo const last=tail;
+@memo const first=head; @memo const narrow=window[1];
+if(last!==3||first!==1||narrow!==2)throw "initial";
+a.shift();a.push(3);
+if(first!==2||narrow!==3)throw "survivor";
+try{last;throw "revived";}catch(e){if(!(e instanceof TypeError))throw e;}
+const saved=logical;a.reserve(32);
+for(const f of [()=>first,()=>narrow]){
+  try{f();throw "stale";}catch(e){if(!(e instanceof TypeError))throw e;}
+}
+if(logical!==saved||logical.v!==2)throw "logical";`);
+
+reactive('array-lookup-and-termination', publication, `const a=[1,,3];
+@memo const keys=Object.keys(a);
+@memo const found={v:a.some(n=>n===1)};
+@memo const seen={v:1 in a};
+@memo const end=a.at(-1);
+const before=found;
+if(seen.v||keys.join()!=="0,2"||end!==3)throw "hole";
+a[1]=undefined;
+if(!seen.v||keys.join()!=="0,1,2")throw "present";
+const own=seen;a[1]=8;a.push(9);
+if(found!==before||seen!==own||end!==9)throw "suffix";
+a[0]=0;if(found.v)throw "prefix";`);
+
+reactive('array-partial-shrink', publication, `const a:[].<uint8>=[1,2,3,4];
+a.reserve(10);Object.defineProperty(a,1,{configurable:false});
+@memo const n={v:a.length};@memo const capacity={v:a.capacity};@memo const state=[...a];
+const room=capacity;
+if(n.v!==4||state.length!==4)throw "initial";
+if(Reflect.defineProperty(a,"length",{value:0}))throw "locked";
+if(n.v!==2||state.join()!=="1,2"||capacity!==room)throw "survivors";
+const size=n;Reflect.defineProperty(a,"length",{value:0});
+if(n!==size)throw "provisional";`);
 
 const spec = readFileSync(new URL('../spec.emu', import.meta.url), 'utf8');
 assert.equal(new Set(cases.map(c => c.id)).size, cases.length);
