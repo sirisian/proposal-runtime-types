@@ -359,6 +359,52 @@ o.v=0;const positive=selected;o.v=-0;if(positive===selected)throw "sign";
 o.v=decimal64.parse("1.0");const one=selected;o.v=decimal64.parse("1.00");
 if(one===selected)throw "cohort";`);
 
+// Compute fresh expectations from ordinary sequences. The live probes use
+// the module operations and edit their original arrays through old aliases.
+const queries = 'sec-reactive-queries';
+const a = ['A', 'B'], b = ['C', 'D'];
+const segments = () => [a.concat(b).join(''), a.concat(a).join('')];
+const expectedSegments = [segments()];
+a.unshift('X');
+b[1] = 'Z';
+expectedSegments.push(segments());
+reactive('live-segments', queries, `const a=["A","B"],b=["C","D"];
+const pair=view(a).concat([],b),twice=view(a).concat(a);
+@memo const report=[pair.snapshot().join(""),twice.snapshot().join("")];
+const before=report;a.unshift("X");b[1]="Z";
+if(JSON.stringify([before,report])!=='${JSON.stringify(expectedSegments)}')throw "segments";`);
+reactive('live-filter', queries, `const a=[{n:0},{n:4}];let min=1;
+const page=view(a).filter(x=>x.n>=min).map(x=>x.n).take(1);
+@memo const n=page.at(0);
+if(n!==4)throw "initial";a[0].n=2;if(n!==2)throw "row";min=3;if(n!==4)throw "external";
+let refused=false;try{page[0]=9}catch(e){refused=e instanceof TypeError}
+if(!refused||a[1].n!==4)throw "write";`);
+reactive('live-order', queries, `const a=[{k:1,s:"A"},{k:2,s:"B"},{k:1,s:"C"}];
+let order=(x,y)=>x-y;
+const q=view(a).sortBy(x=>x.k,()=>order).map(x=>x.s);
+@memo const text=q.snapshot().join("");
+const values=[text];a.reverse();values.push(text);order=(x,y)=>y-x;values.push(text);
+order=null;values.push(text);if(values.join()!=="ACB,CAB,BCA,CBA")throw "order";`);
+reactive('live-contenders', queries, `const a=[{k:1},{k:1}];
+const q=view(a).distinctBy(x=>x.k);@memo const rows=q.snapshot();
+if(rows.length!==1||rows[0]!==a[0])throw "initial";a[1].k=2;
+if(rows.length!==2)throw "loser";a[1].k=1;a.shift();if(rows[0]!==a[0])throw "winner";`);
+reactive('live-lookup', queries, `const a=[1,2,1],b=[{id:2}];
+const byId=view(b).indexBy(x=>x.id),matches=view(a).lookupBy(byId,x=>x);
+@memo const result=matches.map(x=>x.id).snapshot().join("");
+if(result!=="2"||byId.has(1))throw "miss";b.push({id:1});if(result!=="121")throw "fill";
+b[0].id=1;let failed=false;try{void result}catch(e){failed=e instanceof TypeError}
+if(!failed)throw "duplicate";b[0].id=3;if(result!=="11")throw "repair";`);
+reactive('live-wide-order', queries, `const keys:[].<uint64>=[9007199254740993,9007199254740992];
+const q=view(keys).distinctBy(x=>x).sortBy(x=>x);
+if(q.map(x=>String(x)).snapshot().join()!=="9007199254740992,9007199254740993")throw "wide";`);
+reactive('captured-evaluators', 'sec-reactive-captured-views', `let n=1,clicks=0;
+const field=()=>n,handler=()=>()=>{clicks++};
+@memo const instance={value:field(),fire:handler()};
+const old=instance;n=2;
+if(old.value!==1||instance.value!==2||clicks!==0)throw "capture";
+instance.fire();if(clicks!==1)throw "event";`);
+
 const spec = readFileSync(new URL('../spec.emu', import.meta.url), 'utf8');
 assert.equal(new Set(cases.map(c => c.id)).size, cases.length);
 for (const c of cases) {
