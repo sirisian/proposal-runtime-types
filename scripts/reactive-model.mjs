@@ -373,6 +373,35 @@ const pair=view(a).concat([],b),twice=view(a).concat(a);
 @memo const report=[pair.snapshot().join(""),twice.snapshot().join("")];
 const before=report;a.unshift("X");b[1]="Z";
 if(JSON.stringify([before,report])!=='${JSON.stringify(expectedSegments)}')throw "segments";`);
+// Separate membership, reference identity and the coordinates of a logical
+// sequence. These checks only need synchronous demands in the language.
+reactive('mapped-identities', queries, `const xs=[2,1],q=view(xs).map(n=>({n}));
+const keys=q.indexBy(row=>row),p=q[0];
+if(!keys.has(keys[0])||q.take(1)[0]!==p)throw "cold";
+p.n=9;xs.reverse();
+if(q.at(-1)!==p||q[1].n!==9)throw "move";
+xs.splice(1,1,2);if(q[1]===p||q[1].n!==2)throw "new placement";`);
+reactive('mapped-demand', queries, `const q=view([1,2]).map(n=>{if(n===2)throw "hidden";return n});
+if(q.length!==2||q.at(0)!==1||q[0]!==1||q.at(2)!==undefined)throw "point";
+let failure;try{q.snapshot()}catch(e){failure=e}
+if(failure!=="hidden")throw "full";`);
+reactive('mapped-wide', queries, `const a:[].<uint8>=[7];let seq=view(a);
+for(let i=0;i<63;i++)seq=seq.concat(seq);
+const q=seq.map(n=>Number(n)+1);
+if(String(q.length)!=="${String(2n ** 63n)}"||q.at(-1)!==8||q[0]!==8)throw "wide";
+let refused=false;try{q.snapshot()}catch(e){refused=e instanceof RangeError}
+if(!refused)throw "array limit";`);
+reactive('validated-memo', queries, `const a=[1,2],b=[3];let min=0;
+const q=view(a).concat(b).filter(x=>x>=min).take(1);
+@memo const xs=q.snapshot();@memo const wrapper={xs};const before=wrapper;
+min=1;b.push(4);if(wrapper!==before||q.snapshot()===xs)throw "reuse";
+a.splice(0,1,1);if(wrapper===before)throw "new placement";`);
+reactive('query-failure-interval', queries, `let bad=false;
+const q=view([1]).filter(x=>{if(bad)throw "failed";return true});
+@memo const rows=q.snapshot();const before=rows;
+bad=true;bad=false;if(rows!==before)throw "not demanded";
+bad=true;let failed;try{q.snapshot()}catch(e){failed=e}bad=false;
+if(failed!=="failed"||rows===before)throw "repair";`);
 reactive('live-filter', queries, `const a=[{n:0},{n:4}];let min=1;
 const page=view(a).filter(x=>x.n>=min).map(x=>x.n).take(1);
 @memo const n=page.at(0);
