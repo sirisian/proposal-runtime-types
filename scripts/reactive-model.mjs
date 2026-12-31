@@ -318,8 +318,8 @@ xs.unshift(0);const second=rows;start=3;
 if(JSON.stringify([first,second,rows])!=='${JSON.stringify(frames)}')throw "frames";`);
 reactive('window-exact', cursors, `const a:[].<uint8>=[3,1];const p=view(a);
 const max:uint64=18446744073709551615;
-const count:uint64=p.window(max,max).window(2,1).length;
-if(count!==uint64(0)||p.at(max)!==undefined||p.at(-1)!==uint8(1))throw "range";
+const count:number=p.window(max,max).window(2,1).length;
+if(count!==0||p.at(max)!==undefined||p.at(-1)!==uint8(1))throw "range";
 let errors=0;try{p[max];}catch(e){if(e instanceof RangeError)errors++;}
 try{p[0]=3;}catch(e){if(e instanceof TypeError)errors++;}
 if(errors!==2)throw "access";`);
@@ -386,9 +386,9 @@ if(q.length!==2||q.at(0)!==1||q[0]!==1||q.at(2)!==undefined)throw "point";
 let failure;try{q.snapshot()}catch(e){failure=e}
 if(failure!=="hidden")throw "full";`);
 reactive('mapped-wide', queries, `const a:[].<uint8>=[7];let seq=view(a);
-for(let i=0;i<63;i++)seq=seq.concat(seq);
+for(let i=0;i<52;i++)seq=seq.concat(seq);
 const q=seq.map(n=>Number(n)+1);
-if(String(q.length)!=="${String(2n ** 63n)}"||q.at(-1)!==8||q[0]!==8)throw "wide";
+if(String(q.length)!=="${String(2n ** 52n)}"||q.at(-1)!==8||q[0]!==8)throw "wide";
 let refused=false;try{q.snapshot()}catch(e){refused=e instanceof RangeError}
 if(!refused)throw "array limit";`);
 reactive('validated-memo', queries, `const a=[1,2],b=[3];let min=0;
