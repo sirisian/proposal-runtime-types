@@ -7282,9 +7282,11 @@ String(y); // "44"</code></pre>
       <emu-grammar type="definition">
         ArrowFunction[In, Yield, Await] :
           ArrowParameters[?Yield, ?Await] <ins>TypeAnnotation[?Yield, ?Await]?</ins> [no LineTerminator here] `=>` ConciseBody[?In]
+          <ins>TypeParameters[?Yield, ?Await] CoverParenthesizedExpressionAndArrowParameterList[?Yield, ?Await] TypeAnnotation[?Yield, ?Await]? [no LineTerminator here] `=>` ConciseBody[?In]</ins>
       </emu-grammar>
 
       <p>When the production <emu-grammar>ArrowParameters : CoverParenthesizedExpressionAndArrowParameterList</emu-grammar> is refined using |ArrowFormalParameters|, a parameter may carry the annotations of <emu-xref href="#sec-type-annotations"></emu-xref>.</p>
+      <p>In both ordinary and async arrows, refine a complete arrow head using the |BindingPattern| and |BindingElement| rules of <emu-xref href="#sec-typed-destructuring"></emu-xref>, including annotations inside nested patterns. A generic arrow requires a parenthesized parameter list. Its |TypeParameters| have the scope, specialization and inference rules of a generic function expression. The arrow retains lexical `this`. After `async`, recognize a generic arrow only if the complete head and its arrow are present with the required line terminator restrictions.</p>
 
       <emu-note>
         <p>`(x: uint8): uint8 =&gt; x * x` is therefore an arrow function of one `uint8` parameter returning a `uint8`. The return annotation sits between the parameters and the `=&gt;`, which is the only position available, and it is what distinguishes an annotated arrow from a function type: `(uint8) =&gt; uint8` in a type position is a type, while `(x: uint8): uint8 =&gt; x * x` in an expression position is a function. An arrow function is not overloadable, since it has no name to overload.</p>
@@ -7340,6 +7342,7 @@ String(y); // "44"</code></pre>
         AsyncArrowFunction[In,Yield,Await] :
           `async` [no LineTerminator here] AsyncArrowBindingIdentifier[?Yield] <ins>TypeAnnotation[?Yield, ?Await]?</ins> [no LineTerminator here] `=>` AsyncConciseBody[?In]
           CoverCallExpressionAndAsyncArrowHead[?Yield, ?Await] <ins>TypeAnnotation[?Yield, ?Await]?</ins> [no LineTerminator here] `=>` AsyncConciseBody[?In] #callcover
+          <ins>`async` [no LineTerminator here] TypeParameters[?Yield, ?Await] CoverParenthesizedExpressionAndArrowParameterList[?Yield, +Await] TypeAnnotation[?Yield, +Await]? [no LineTerminator here] `=>` AsyncConciseBody[?In]</ins>
       </emu-grammar>
         <p>A method may declare type parameters, as a function declaration may. They are in scope in the method's own signature and body, and a method of a generic class also reads that class's parameters there; where a method declares a parameter of the same name as one of the class's, the method's is the one its body reads. The arguments are supplied at the call, explicitly with `.` `&lt;` `&gt;` or inferred from the call's arguments, by the rules of <emu-xref href="#sec-generics"></emu-xref>.</p>
         <p>An accessor may not declare type parameters. A getter is never written as a call and takes no arguments, so a parameter it declared could be neither supplied nor inferred; a setter could infer one from the assigned value, but parameterizing one half of a property and not the other would leave the two halves of one construct with different rules. A method serves where a parameterized accessor would, and states which type it is applied to at the site rather than deducing it from a value. An accessor of a generic class reads that class's parameters as any other body of the declaration does; what it may not do is introduce parameters of its own.</p>
@@ -12019,10 +12022,11 @@ new C.&lt;5&gt;(5);</code></pre>
         `;`
         <ins>OperatorDefinition[?Yield, ?Await]</ins>
         <ins>`abstract`? ClassElementName[?Yield, ?Await] `(` UniqueFormalParameters[?Yield, ?Await] `)` TypeAnnotation[?Yield, ?Await]? `;`</ins>
+        <ins>`abstract`? `get` ClassElementName[?Yield, ?Await] `(` `)` TypeAnnotation[?Yield, ?Await]? `;`</ins>
+        <ins>`abstract`? `set` ClassElementName[?Yield, ?Await] `(` PropertySetParameterList `)` `;`</ins>
     </emu-grammar>
 
-    <p>The last alternative is the abstract method of <emu-xref href="#sec-abstract-classes"></emu-xref>, restated here because a later restatement carries a production's complete form (<emu-xref href="#sec-conventions"></emu-xref>). The `abstract` keyword is <em>optional</em>: what makes the member abstract is the absence of a body, and the class being declared `abstract` is what permits that absence. Writing the keyword is accepted and changes nothing.</p>
-    <p>The alternative is written out rather than expressed as a |MethodDefinition| with its body omitted so that the forms it does <em>not</em> reach are visible in the grammar: it takes a |ClassElementName| and a parameter list and nothing else, so `static`, a constructor, and the `get`, `set`, `async` and generator forms of |MethodDefinition| are outside it. <emu-xref href="#sec-abstract-classes"></emu-xref> gives the reason for each.</p>
+    <p>The last three alternatives declare the abstract instance methods, getters and setters of <emu-xref href="#sec-abstract-classes"></emu-xref>. The `abstract` keyword is optional on a bodyless member of an abstract class. An explicit `abstract` member cannot have a body. Each accessor kind establishes its own obligation for the same property key. A method named `get` or `set` followed directly by its parameter list is an ordinary method. These alternatives exclude constructors, static members, async methods and generator methods.</p>
 
     <p>An operator's own type parameters are written `.&lt;`&hellip;`&gt;` rather than `&lt;`&hellip;`&gt;` because the operator name may itself end in `&lt;` or `&gt;`: `operator&lt;.&lt;D2: Dimensions&gt;` lexes where `operator&lt; &lt;D2: Dimensions&gt;` would collide with the `&lt;&lt;` token. This is the one place a declaration site uses the application spelling, and the reason is lexical rather than principled.</p>
 
@@ -13182,7 +13186,8 @@ new C.&lt;5&gt;(5);</code></pre>
 
       <emu-clause id="sec-match-evaluation">
         <h1>Runtime Semantics: Evaluation</h1>
-        <p>A <dfn variants="Match Cache Records">Match Cache Record</dfn> has a [[Reads]] field, a List of Records { [[Object]], [[Key]], [[Present]], [[Value]] }, and an [[Iterations]] field, a List of Records { [[Object]], [[Elements]] (a List), [[Done]] (a Boolean), [[Iterator]] (an Iterator Record) }. It memoizes what a `match` reads of its subject, so that a property is read at most once and an iterator is obtained at most once however many patterns look, and every pattern of one `match` sees the same values.</p>
+        <p>A <dfn variants="Match Cache Records">Match Cache Record</dfn> has a [[Reads]] field, a List of Records { [[Object]], [[Key]], [[Present]], [[Value]] }, and an [[Iterations]] field, a List of Records { [[Object]], [[Elements]] (a List), [[Done]] (a Boolean), [[Iterator]] (an Iterator Record or ~absent~) }. It memoizes what a `match` reads of its subject, so that a property is read at most once and an iterator is obtained at most once however many patterns look, and every pattern of one `match` sees the same values.</p>
+        <p>On every exit from either evaluation below or from a standalone `is` test, after restoring the outer lexical environment, let _completion_ be the pending normal or abrupt completion. For each entry of that evaluation's cache in reverse order of iterator acquisition, if its [[Iterator]] is an Iterator Record whose [[Done]] is *false*, set _completion_ to IteratorClose(the entry's [[Iterator]], _completion_). Return _completion_. An unsuccessful clause or guard that proceeds to another clause keeps the cache open.</p>
         <emu-alg>
           1. Let _subject_ be ? GetValue(? Evaluation of |Expression|).
           1. Let _cache_ be the Match Cache Record { [[Reads]]: a new empty List, [[Iterations]]: a new empty List }.
@@ -13222,7 +13227,7 @@ new C.&lt;5&gt;(5);</code></pre>
               1. If the |MatchBindingPattern| binding _name_ has `const`, perform ! _env_.CreateImmutableBinding(_name_, *true*).
               1. Else, perform ! _env_.CreateMutableBinding(_name_, *false*).
             1. Set the running execution context's LexicalEnvironment to _env_.
-            1. Let _matched_ be Completion(MatchPatternMatches of the clause's |MatchPattern| with arguments _subject_ and _cache_).
+            1. Let _matched_ be Completion(PatternMatches(the clause's |MatchPattern|, _subject_, _cache_, _env_)).
             1. If _matched_ is an abrupt completion, set the running execution context's LexicalEnvironment to _outerEnv_ and return ? _matched_.
             1. Set _matched_ to ! _matched_.
             1. If _matched_ is *true* and _clause_ has a |MatchGuard|, then
@@ -13319,6 +13324,13 @@ new C.&lt;5&gt;(5);</code></pre>
           `[` MatchPatternList[?Yield, ?Await] `,` `...` MatchBindingPattern[?Yield, ?Await] `]`
           `[` `...` MatchBindingPattern[?Yield, ?Await] `]`</ins>
       </emu-grammar>
+      <p>Resolve overlapping productions syntactically, before resolving any binding.</p>
+      <ul>
+        <li>Parentheses group a complete |MatchPattern|. A |Type| that continues beyond the closing parenthesis, as in a function type or an indexed access, retains that reading. A literal starting a union such as `1 | 2` belongs to the |Type| production. To apply bitwise OR to a test, write `(v is 1) | 2`.</li>
+        <li>In a clause, a colon after a binding introduces a |TypeAnnotation| only when the complete annotation is followed by a |MatchGuard| or the clause colon. In `when let s: string if (s !== ""):` the guard sees the annotated binding.</li>
+        <li>A simple identifier followed by a pattern list in parentheses denotes an extractor. For a qualified or specialized head, prefer a |ComputedType| when the list also parses as ordinary |Arguments| without a top-level wildcard argument. Thus `Reflect.typeOf(x)` keeps its type reading. Either a binding or a wildcard selects the extractor in `Ns.Some(let x)`, `Ns.Some(_)` and `Some.&lt;uint8&gt;(let x)`. Use an interpolation for a constant extractor argument in an otherwise ambiguous call.</li>
+        <li>A final `...` followed by a |MatchBindingPattern| introduces a rest binding. A rest type in a tuple type retains its type reading.</li>
+      </ul>
       <p>The identifier `_` is the wildcard wherever a pattern is expected, taking precedence over its |MatchNamePattern| reading, so a program that binds the name `_` and wants its value writes `${_}`. A |MatchProperty| that is a |MatchBindingPattern| is the shorthand: `let x` is `x: let x`. Within a |MatchPattern|, `${` is recognized as a punctuator, a lexical goal the pattern context sets as the template contexts do; outside one it lexes as it does today. A `MatchLiteralPattern` is a |ShortCircuitExpression| restricted by the early errors below to a literal-like form; the restriction is applied after the cover parse, as the parenthesized operand of `type` is refined (<emu-xref href="#sec-types-in-expression-position"></emu-xref>).</p>
       <emu-grammar type="definition">
         <ins>MatchLiteralPattern[Yield, Await] :
@@ -13449,8 +13461,11 @@ new C.&lt;5&gt;(5);</code></pre>
         </dl>
         <emu-alg>
           1. If _subject_ is not an Object, return *false*.
+          1. Let _named_ be a new empty List.
           1. For each |MatchProperty| _prop_ of _P_, in order, do
-            1. Let _key_ be the property key _prop_ names.
+            1. If _prop_ has a |PropertyName|, let _key_ be ? Evaluation of that |PropertyName|.
+            1. Else, let _key_ be the StringValue of its |BindingIdentifier|.
+            1. Append _key_ to _named_.
             1. If no element of _cache_.[[Reads]] has [[Object]] _subject_ and [[Key]] _key_, then
               1. Let _present_ be ? HasProperty(_subject_, _key_).
               1. If _present_ is *true*, let _value_ be ? Get(_subject_, _key_); else let _value_ be *undefined*.
@@ -13460,12 +13475,21 @@ new C.&lt;5&gt;(5);</code></pre>
             1. If ? PatternMatches(the sub-pattern of _prop_, _read_.[[Value]], _cache_, _env_) is *false*, return *false*.
           1. If _P_ has a rest |MatchBindingPattern|, then
             1. Let _rest_ be OrdinaryObjectCreate(%Object.prototype%).
-            1. Perform ? CopyDataProperties(_rest_, _subject_, the List of the property keys the |MatchProperty| list names).
-            1. Perform ! _env_.InitializeBinding(the StringValue of its |BindingIdentifier|, _rest_).
+            1. Let _keys_ be ? _subject_.[[OwnPropertyKeys]]().
+            1. For each property key _k_ of _keys_, in order, do
+              1. If _named_ contains _k_, continue.
+              1. Let _desc_ be ? _subject_.[[GetOwnProperty]](_k_).
+              1. If _desc_ is *undefined* or _desc_.[[Enumerable]] is *false*, continue.
+              1. If no element of _cache_.[[Reads]] has [[Object]] _subject_ and [[Key]] _k_, then
+                1. Let _v_ be ? Get(_subject_, _k_).
+                1. Append the Record { [[Object]]: _subject_, [[Key]]: _k_, [[Present]]: *true*, [[Value]]: _v_ } to _cache_.[[Reads]].
+              1. Let _entry_ be the element of _cache_.[[Reads]] whose [[Object]] is _subject_ and whose [[Key]] is _k_.
+              1. If _entry_.[[Present]] is *true*, perform ! CreateDataPropertyOrThrow(_rest_, _k_, _entry_.[[Value]]).
+            1. Return ? PatternMatches(the rest |MatchBindingPattern| of _P_, _rest_, _cache_, _env_).
           1. Return *true*.
         </emu-alg>
         <emu-note>
-          <p>The cache is why arms agree: a getter named by three patterns runs once, and the presence test and the read are one cached touch, a HasProperty and at most one Get per key per match. A composite subject makes the cache unnecessary rather than the guarantee weaker, since its every read is idempotent, and an implementation may skip it there (<emu-xref href="#sec-composites"></emu-xref>). An absent optional member fails the pattern rather than matching *undefined*, which is the design's presence rule; matching the absence is a guard's job. A member the pattern does not name is ignored, since this type system has width subtyping and no exact object type, so a pattern has nothing to say about members it did not name and no token it must spell to stay silent about them; a member whose value does not matter is named against the wildcard, which tests presence and reads nothing.</p>
+          <p>The cache is why arms agree: a getter named by three patterns runs once, and the presence test and the read are one cached touch, a HasProperty and at most one Get per key per match. A composite subject makes the cache unnecessary rather than the guarantee weaker, since its every read is idempotent, and an implementation may skip it there (<emu-xref href="#sec-composites"></emu-xref>). An absent optional member fails the pattern rather than matching *undefined*, which is the design's presence rule; matching the absence is a guard's job. A member the pattern does not name is ignored, since this type system has width subtyping and no exact object type, so a pattern has nothing to say about members it did not name and no token it must spell to stay silent about them; a member whose value does not matter is named against the wildcard, which requires presence and accepts any cached value.</p>
         </emu-note>
       </emu-clause>
 
@@ -13485,14 +13509,21 @@ new C.&lt;5&gt;(5);</code></pre>
         <emu-alg>
           1. If _subject_ is not an Object, return *false*.
           1. If no element of _cache_.[[Iterations]] has [[Object]] _subject_, then
-            1. Let _iteratorRecord_ be ? GetIterator(_subject_, ~sync~).
+            1. If _subject_ is a tuple composite, then
+              1. Let _iteratorRecord_ be ? GetIterator(_subject_, ~sync~).
+            1. Else,
+              1. Let _method_ be ? GetMethod(_subject_, %Symbol.iterator%).
+              1. If _method_ is *undefined*, let _iteratorRecord_ be ~absent~.
+              1. Else, let _iteratorRecord_ be ? GetIteratorFromMethod(_subject_, _method_).
             1. Append the Record { [[Object]]: _subject_, [[Elements]]: a new empty List, [[Done]]: *false*, [[Iterator]]: _iteratorRecord_ } to _cache_.[[Iterations]].
           1. Let _it_ be the element of _cache_.[[Iterations]] whose [[Object]] is _subject_.
           1. Let _n_ be the number of patterns in _P_'s |MatchPatternList|, or 0 where it is absent.
-          1. Perform ? MatchIteratorFill(_it_, _n_ + 1).
+          1. If _it_.[[Iterator]] is ~absent~, return *false*.
           1. If _P_ has no rest |MatchBindingPattern|, then
+            1. Perform ? MatchIteratorFill(_it_, _n_ + 1).
             1. If the number of elements of _it_.[[Elements]] &ne; _n_ or _it_.[[Done]] is *false*, return *false*.
           1. Else,
+            1. Perform ? MatchIteratorFill(_it_, _n_).
             1. If the number of elements of _it_.[[Elements]] &lt; _n_, return *false*.
           1. Let _i_ be 0.
           1. For each pattern _p_ of the |MatchPatternList|, in order, do
@@ -13502,7 +13533,7 @@ new C.&lt;5&gt;(5);</code></pre>
             1. Repeat, while _it_.[[Done]] is *false*,
               1. Perform ? MatchIteratorFill(_it_, the number of elements of _it_.[[Elements]] + 1).
             1. Let _restList_ be the List of the elements of _it_.[[Elements]] from index _n_ onward.
-            1. Perform ! _env_.InitializeBinding(the StringValue of its |BindingIdentifier|, CreateArrayFromList(_restList_)).
+            1. Return ? PatternMatches(the rest |MatchBindingPattern| of _P_, CreateArrayFromList(_restList_), _cache_, _env_).
           1. Return *true*.
         </emu-alg>
       </emu-clause>
@@ -13674,7 +13705,8 @@ new C.&lt;5&gt;(5);</code></pre>
       <p>Either operation applied to ~empty~ gives ~empty~, and the union of ~empty~ with a type is that type. Where MatchNarrow or MissNarrow is ~empty~ the pattern test can never succeed or can never fail, and <emu-xref href="#sec-narrowfrom"></emu-xref> judges it, under its stability condition, where the test decides a branch.</p>
       <p>For an interpolation pattern, it is a type error if the expression's Static Type and its position type are established to share no values. This judgment is separate from PatternType: a non-literal interpolation may contribute ~any~ to narrowing while still having a provably impossible comparison. Interpolation compares the value actually produced, without adopting the position type or performing a conversion. Unknown or overlapping types do not establish failure. The judgment applies at nested pattern positions and after preceding narrowing.</p>
       <p>An array pattern's PatternType of ~any~ records the absence of additional indexed-storage information; it is not a test covering every value. Neither matching nor failing the pattern establishes a different indexed-storage type. It is therefore not a pattern that matches every value of its PatternType, and MissNarrow does not remove a subject atom through it: exclusion of an entire atom requires the array-pattern coverage rule of <emu-xref href="#sec-match-exhaustiveness"></emu-xref>. The same restriction applies to array patterns within combinators and structural sub-patterns.</p>
-      <p>Within a pattern, each sub-pattern's <dfn>position type</dfn> is the subject's Static Type at that position, computed left to right: the subject narrowed by the preceding operand of an `and`, a named member's type in the members of a union position the pattern has not eliminated, an array-pattern element's type from the subject's static iteration contribution (<emu-xref href="#sec-static-iteration-contribution"></emu-xref>), an extracted position's type from the matcher's declared return. A pattern whose parts are matched by name or by position eliminates a member of the union that is no Object, and one whose own type for a part shares no value with what the pattern asks of that part: over `{ kind: 'a', v: uint8 } | { kind: 'b', w: string } | null`, the `3` of `is { kind: 'a', v: 3 }` is a `uint8` 3. For a numeric literal the parts after it count too, since the pattern matches only where each of its parts does. Where a member that is left does not declare the name, a binding there is of unknown type, and a numeric literal takes the type that the other members give, as in `is { v: 3 }`. Where the `where` clauses before one leave no member for the pattern in it, a numeric literal takes its type from the members of the type that the subject is declared with, so for an `x` of the first two of those members `where x is { kind: 'b' } where x is { kind: 'a', v: 3 }` is refused for its tags. A binding's Static Type is NarrowTo of its position type and its PatternType. A pattern slot's Static Type is its written domain, or its position's domain where none is written, so `const B: NumberBounds` binds a `NumberBounds` and `const K` in a type position binds a `type`; a slot is a binding of the clause for every other purpose, immutable, in scope in the guard and the arm, and subject to the duplicate-name and `or`-consistency errors above. It is a type error if MatchNarrow of a sub-pattern's position type and the sub-pattern is ~empty~ under the stability condition of <emu-xref href="#sec-narrowfrom"></emu-xref>, the impossible-test rule applied within a pattern, in every position the pattern occurs in: each alternative of an `or` is a sub-pattern at the position of the `or`, so an alternative that can match nothing there is an error although another alternative can match, and a pattern that can match nothing is dead code wherever it is written, as an unreachable operand is. It is a type error if an |ObjectMatchPattern| or |ArrayMatchPattern| occurs at a position whose Static Type is known and none of whose members can be an Object, by the first boundary of that condition, or if an |ArrayMatchPattern| of _n_ elements occurs at a position every member of whose type has a static iteration contribution with a number of positions other than _n_, since MatchObjectPattern and MatchArrayPattern answer *false* for a value that is not an Object and MatchArrayPattern for a sequence of another length; this structural impossibility rule applies at the top of a pattern as well as within one; and it is a type error if a numeric literal's position type is a union of two or more numeric types, since the literal has two types it could take, resolved by `and` with a type or by an interpolation.</p>
+      <p>Within a pattern, each sub-pattern's <dfn>position type</dfn> is the subject's Static Type at that position, computed left to right: the subject narrowed by the preceding operand of an `and`, a named member's type in the members of a union position the pattern has not eliminated, an array-pattern element's type from the subject's static iteration contribution (<emu-xref href="#sec-static-iteration-contribution"></emu-xref>), an extracted position's type from the matcher's declared return. A pattern whose parts are matched by name or by position eliminates a member of the union that is no Object, and one whose own type for a part shares no value with what the pattern asks of that part: over `{ kind: 'a', v: uint8 } | { kind: 'b', w: string } | null`, the `3` of `is { kind: 'a', v: 3 }` is a `uint8` 3. For a numeric literal the parts after it count too, since the pattern matches only where each of its parts does. Where a member that is left does not declare the name, a binding there is of unknown type, and a numeric literal takes the type that the other members give, as in `is { v: 3 }`. Where the `where` clauses before one leave no member for the pattern in it, a numeric literal takes its type from the members of the type that the subject is declared with, so for an `x` of the first two of those members `where x is { kind: 'b' } where x is { kind: 'a', v: 3 }` is refused for its tags. A binding's Static Type is NarrowTo of its position type and its PatternType. A pattern slot's Static Type is its written domain, or its position's domain where none is written, so `const B: NumberBounds` binds a `NumberBounds` and `const K` in a type position binds a `type`; a slot is a binding of the clause for every other purpose, immutable, in scope in the guard and the arm, and subject to the duplicate-name and `or`-consistency errors above. It is a type error if MatchNarrow of a sub-pattern's position type and the sub-pattern is ~empty~ under the stability condition of <emu-xref href="#sec-narrowfrom"></emu-xref>, the impossible-test rule applied within a pattern, in every position the pattern occurs in: each alternative of an `or` is a sub-pattern at the position of the `or`, so an alternative that can match nothing there is an error although another alternative can match, and a pattern that can match nothing is dead code wherever it is written, as an unreachable operand is. It is a type error if an |ObjectMatchPattern| or |ArrayMatchPattern| occurs at a position whose Static Type is known and none of whose members can be an Object, by the first boundary of that condition, or if an |ArrayMatchPattern| of _n_ elements occurs at a position every member of whose type has a static iteration contribution that guarantees a sequence of length different from _n_ for an exact pattern or less than _n_ for a pattern with a rest binding, since MatchObjectPattern and MatchArrayPattern answer *false* for a value that is not an Object and MatchArrayPattern for a sequence of another length; this structural impossibility rule applies at the top of a pattern as well as within one; and it is a type error if a numeric literal's position type is a union of two or more numeric types, since the literal has two types it could take, resolved by `and` with a type or by an interpolation.</p>
+      <p>For a rest binding in an |ArrayMatchPattern|, take the element type of the selected iterator, or the union of the remaining position types for a guaranteed sequence. When established, these give the rest binding a dynamic array of that element type. The binding denotes new storage. An annotated rest must pass its own test and gives no unconditional coverage. A computed property with no statically established key supplies no member type or coverage evidence. Evaluating the key is a run-time operation.</p>
       <p>Impossible and irrefutable pattern judgments read a generic parameter through an established upper bound, as <emu-xref href="#sec-narrowfrom"></emu-xref> requires. This includes range tests and match-clause selection. A verdict must hold for every value of the bound; an unknown bound, partial overlap, uncertain endpoint or unresolved metadata supplies no universal verdict. The projected bound is a proof domain only: surviving bindings, stores and result types retain the parameter's identity.</p>
 
       <p>The rows this clause adds to <emu-xref href="#table-narrowing-forms"></emu-xref>: in the arm of a `when` _P_, MatchNarrow(_s_, _P_); in the arms after it, MissNarrow(_s_, _P_) where the clause is unguarded; and `v is` _P_ narrows as `when` _P_ does, in the positions the test governs. For ordinary `match`, the Static Type is the canonicalized union of its arm types, a `throw` arm and a diverging block contributing nothing (<emu-xref href="#sec-divergence"></emu-xref>) and a block arm contributing CompletionTypeOf of its |StatementList| (<emu-xref href="#sec-completiontypeof"></emu-xref>); a contextual type on the `match` is the contextual type of each arm body.</p>
@@ -13705,7 +13737,7 @@ new C.&lt;5&gt;(5);</code></pre>
 
     <emu-clause id="sec-is-pattern">
       <h1>The is Operator Takes a Pattern</h1>
-      <p>The right operand of `is` (<emu-xref href="#sec-types-in-expression-position"></emu-xref>) is widened from |Type| to |MatchPattern|, of which a |Type| is one form, so every existing `is` keeps its parse and its meaning. `v is` _P_ evaluates PatternMatches(_P_, the value of `v`, a fresh Match Cache Record, _env_) and returns the Boolean, where _env_ is a new declarative Environment Record in which _P_'s BoundNames are created as immutable bindings. The bindings are in scope in exactly the positions that are reached only where the pattern has matched:</p>
+      <p>The right operand of `is` (<emu-xref href="#sec-types-in-expression-position"></emu-xref>) is widened from |Type| to |MatchPattern|, of which a |Type| is one form, subject to the cover rules of <emu-xref href="#sec-match-patterns"></emu-xref>. `v is` _P_ evaluates PatternMatches(_P_, the value of `v`, a fresh Match Cache Record, _env_) and applies the iterator closing rule of <emu-xref href="#sec-match-expression"></emu-xref> to its completion, where _env_ is a new declarative Environment Record in which _P_'s BoundNames are created as immutable bindings. The bindings are in scope in exactly the positions that are reached only where the pattern has matched:</p>
       <ul>
         <li>the operands, branches, loop bodies and updates whose evaluation the outcome of the test decides, as <emu-xref href="#sec-narrowing"></emu-xref> describes, each of them evaluating in _env_. The right operand of `&amp;&amp;` is such a position, whatever it does with a name, and so is the right operand of `||` where the falsity of the left one says that the pattern has matched; and</li>
         <li>the statements of the |StatementList| in which a statement stands that <emu-xref href="#pattern-names-after">leaves</emu-xref> the names to them.</li>
